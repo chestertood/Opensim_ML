@@ -1,0 +1,8 @@
+# กลุ่ม 2 Landing muscle: Python 3.11-3.13 (ทดสอบแล้วบน 3.12.5, Windows)
+# ติดตั้ง: pip install -r requirements.txt
+opensim==4.6
+numpy==2.2.6
+pandas==2.2.3
+matplotlib==3.9.2
+pillow==12.3.0
+openpyxl==3.1.5
