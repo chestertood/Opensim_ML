@@ -42,9 +42,16 @@ def participants():
     """Both tables of participant_log.xlsx (control on top, ACL below) -> one DataFrame indexed by 'sub01'..."""
     x = pd.read_excel(os.path.join(L.DATA, "participant_log.xlsx"), header=None)
     x = x[x[0].astype(str).str.strip().str.match(r"sub\d+$")]
+    side = {1: "r", 2: "l"}  # participant_log codes legs right=1, left=2 (labeling_*.xlsx use other codes)
     d = pd.DataFrame({"sub": x[0].str.strip(), "group": x[1].map({1: "ACL", 2: "control"}),
                       "sex": x[2].map({1: "F", 2: "M"}), "age": x[3], "height_m": x[4].astype(float),
-                      "mass_kg": x[5].astype(float), "leg_cm": x[7]})
+                      "mass_kg": x[5].astype(float), "leg_cm": x[7],
+                      "dominant_leg": x[15].map(side),
+                      "fatigued_leg": x[16].map(side),   # fatigue protocol was single-leg; ACL group: = injured leg
+                      "acl_leg": x[20].map(side),        # NaN = control
+                      "acl_reconstructed": x[22].map({1: True, 2: False}),
+                      "graft": x[23].map({1: "PT", 2: "STG", 3: "QT"}),
+                      "years_since_injury": x[26]})
     return d.set_index("sub")
 
 

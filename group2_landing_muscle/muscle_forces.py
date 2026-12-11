@@ -22,8 +22,9 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import opensim as osim  # noqa: E402
 import pandas as pd  # noqa: E402
+from scipy.signal import butter, filtfilt  # noqa: E402
 
-from animate_landing import OUT, add_scene, load  # noqa: E402
+from animate_landing import OUT, absorption_end, add_scene, load  # noqa: E402
 
 # ===== parameters to vary for the dataset (1.0 / None = the real subject) =====
 TRIAL, SUB = "s01_DJ_t1", "sub01"   # or on the command line: python muscle_forces.py s01_DJ_t1 sub01
@@ -35,18 +36,23 @@ STRENGTH = {          # x max isometric force, by muscle-name prefix (weak / fat
     "gas": 1.0,       # gastrocnemius med + lat
     "soleus": 1.0,
 }
-MASS_KG = 85        # body mass in kg; None = real subject. Body masses + GRF scaled to it
+MASS_KG = None        # body mass in kg; None = real subject. Body masses + GRF scaled to it
                       # (assumes a heavier person lands the same way)
-HEIGHT_CM = 190       # standing height in cm; None = real subject (sub01 165)
-LEG_RATIO = 0.55      # leg length / height (participant_log "Leg length"); None = real (sub01 0.52)
+HEIGHT_CM = None      # standing height in cm; None = real subject (sub01 165)
+LEG_RATIO = None      # leg length / height (participant_log "Leg length"); None = real (sub01 0.52)
                       # legs (femur..toes) and upper body (pelvis, torso, arms) scaled separately to hit both;
                       # bones, joint centres, muscle attachments + fiber/tendon lengths all scale with them.
                       # Same joint angles are replayed, so feet no longer sit exactly on the measured COP
 # ========================================================================
 
 PAD = 0.05            # s before touch-down / after take-off kept in the window
-LOWPASS = 15.0        # Hz on coordinates; landing impact needs more than the 6 Hz used for walking
+LOWPASS = 15.0        # Hz on coordinates AND GRF; landing impact needs more than the 6 Hz used for walking
+RRA_HZ = 1000         # SO frame rate when using rra.py kinematics (RRA output is not filtered again)
+# x max isometric force of EVERY muscle, part of the base model (not a what-if). Landing needs more than the generic
+# model: at 1.0 sub01 DJ_t1 saturates vasti/soleus 25-45% of the window and leg reserves reach 78 N*m.
+FMAX_SCALE = float(os.environ.get("FMAX_SCALE", 2.0))  # 1.5 still saturates vasti 15%; 2.0 none (sensitivity: 1.5, 3)
 FZ_MIN = 20.0         # N; below this a plate is "unloaded" -> force and COP zeroed (COP is NaN/noise there)
+COP_MIN = 50.0        # N raw vertical force before COP and free moment are trusted
 SHOW = ["vaslat_r", "vasmed_r", "recfem_r", "bflh_r", "semiten_r", "gasmed_r", "soleus_r", "glmax2_r"]
 
 LEG_BODIES = ("femur", "tibia", "patella", "talus", "calcn", "toes")
@@ -68,6 +74,28 @@ if HEIGHT_CM is not None and not 100 <= HEIGHT_CM <= 230:
     sys.exit(f"HEIGHT_CM = {HEIGHT_CM}: give height in cm, e.g. 175")
 model_file = os.path.join(OUT, sub + "_scaled.osim")
 ik_file = os.path.join(OUT, trial + "_ik.mot")
+rra_dir = os.path.join(OUT, "rra_" + trial)
+USE_RRA = os.path.exists(os.path.join(rra_dir, sub + "_rra.osim")) and not os.environ.get("GRF_ONLY")  # rra.py done -> its torso COM + kinematics (GRF step: always IK, a stale rra_ dir must not leak in)
+if USE_RRA:
+    model_file = os.path.join(rra_dir, sub + "_rra.osim")
+    # RRA writes every CMC step (~2300 Hz, uneven); SO solves every frame -> resample to RRA_HZ.
+    # 250 Hz lost the impact: pelvis_list residual 106 N*m 11 ms after contact (RRA itself: 10)
+    rh, rq = load(os.path.join(rra_dir, trial + "_Kinematics_q.sto"))
+    t_new = np.arange(rq[0, 0], rq[-1, 0], 1.0 / RRA_HZ)
+    rq = np.column_stack([t_new] + [np.interp(t_new, rq[:, 0], rq[:, j]) for j in range(1, rq.shape[1])])
+    ik_file = os.path.join(rra_dir, f"{trial}_rra_q_{RRA_HZ}Hz.mot")
+    with open(ik_file, "w") as fh0:
+        fh0.write(f"{trial}_rra\nversion=1\nnRows={len(rq)}\nnColumns={len(rh)}\ninDegrees=yes\nendheader\n")
+        fh0.write("\t".join(rh) + "\n")
+        np.savetxt(fh0, rq, delimiter="\t", fmt="%.8f")
+print("kinematics:", "RRA" if USE_RRA else "IK (run rra.py for residual-consistent kinematics)", "| FMAX_SCALE", FMAX_SCALE)
+if FMAX_SCALE != 1.0:
+    m0 = osim.Model(model_file)
+    for mus in m0.getMuscles():
+        mus.setMaxIsometricForce(mus.getMaxIsometricForce() * FMAX_SCALE)
+    os.makedirs(os.path.join(OUT, "so_" + trial), exist_ok=True)
+    model_file = os.path.join(OUT, "so_" + trial, f"{sub}_fmax{FMAX_SCALE:g}.osim")
+    m0.printToXML(model_file)
 osim.Logger.setLevelString("warn")
 log = pd.read_excel(os.path.join(os.path.dirname(OUT), "data_acl_landing", "participant_log.xlsx"), header=1)
 row = log[log["participants "].str.strip() == sub].iloc[0]
@@ -118,19 +146,32 @@ if changed:
 # --- 1. GRF: rename plate columns to ExternalForce style, zero unloaded plates, pick the foot on each plate
 gh, g = load(os.path.join(OUT, trial + "_grf.mot"))
 t_g = g[:, 0]
+# same low-pass as the coordinates: different cut-offs for GRF and kinematics make false joint-moment spikes at impact
+# (dataset paper used 3rd-order zero-lag Butterworth 15 Hz on both)
+b_lp, a_lp = butter(3, LOWPASS / (0.5 / np.median(np.diff(t_g))))
 plates = {}
 for p in ("1", "2"):
-    f = g[:, [gh.index(f"f{p}_{k}") for k in "123"]]
+    f = filtfilt(b_lp, a_lp, np.nan_to_num(g[:, [gh.index(f"f{p}_{k}") for k in "123"]]), axis=0)
+    # COP and free moment (= M - COP x F) are garbage while the RAW force is small (sub02 DJ_f_t1: COP -7.2 m, moment
+    # 3.9e6 N*m), but the filtered force rises a few ms before the raw one. COP: taken where raw Fz > COP_MIN, held /
+    # interpolated elsewhere; moment: zeroed there BEFORE filtering. Without this: 108 N*m yaw residual at IC.
+    loaded = np.nan_to_num(g[:, gh.index(f"f{p}_2")]) > COP_MIN
     cop = g[:, [gh.index(f"p{p}_{k}") for k in "123"]]
-    mom = g[:, [gh.index(f"m{p}_{k}") for k in "123"]]
+    if loaded.any():
+        cop = np.column_stack([np.interp(t_g, t_g[loaded], cop[loaded, k]) for k in range(3)])
+    mom = filtfilt(b_lp, a_lp, np.where(loaded[:, None], np.nan_to_num(g[:, [gh.index(f"m{p}_{k}") for k in "123"]]), 0), axis=0)
     off = ~(f[:, 1] > FZ_MIN)
     f[off], cop[off], mom[off] = 0, 0, 0
     f, mom = f * MASS_SCALE, mom * MASS_SCALE
     plates[p] = (f, np.nan_to_num(cop), np.nan_to_num(mom))
 fz = plates["1"][0][:, 1] + plates["2"][0][:, 1]
 on = t_g[np.argmax(fz > FZ_MIN)]
-off_t = t_g[np.argmax((t_g > on + 0.05) & (fz < FZ_MIN))]  # +50 ms: skip touch-down flicker
-t0, t1 = on - PAD, off_t + PAD
+air = (t_g > on + 0.05) & (fz < FZ_MIN)  # +50 ms: skip touch-down flicker
+off_t = t_g[np.argmax(air)] if air.any() else min(on + 0.4, t_g[-1] - PAD)  # SLH: stick landing, no take-off
+# SO only up to the end of absorption (peak knee flexion, later leg): push-off is not analysed (rigid tendon,
+# see animate_landing.absorption_end) and is ~half the SO time. Always from IK: the window is the same with RRA.
+a_end = max(absorption_end(os.path.join(OUT, trial + "_ik.mot"), on).values())
+t0, t1 = on - PAD, min(off_t, a_end) + PAD
 
 model = osim.Model(model_file)
 state = model.initSystem()
@@ -145,8 +186,11 @@ heel = {s: model.getBodySet().get("calcn_" + s).getPositionInGround(state).to_nu
 pk = np.argmax(fz)
 side = {}
 for p in ("1", "2"):
-    cop = plates[p][1][pk]
-    side[p] = min("rl", key=lambda s: np.hypot(*(heel[s] - cop)[[0, 2]]))
+    if plates[p][0][:, 1].max() > 0:  # unloaded plate (SLH) has no COP: it gets the other foot below
+        side[p] = min("rl", key=lambda s: np.hypot(*(heel[s] - plates[p][1][pk])[[0, 2]]))
+for p in ("1", "2"):
+    if p not in side:
+        side[p] = ({"r", "l"} - set(side.values())).pop()
 assert set(side.values()) == {"r", "l"}, f"both plates mapped to the same foot: {side}"
 print(f"first landing {on:.2f}-{off_t:.2f} s, plate1 -> {side['1']} foot, plate2 -> {side['2']} foot")
 
@@ -175,6 +219,8 @@ open(os.path.join(SO_DIR, "external_loads.xml"), "w").write(
     f'<?xml version="1.0" encoding="UTF-8"?>\n<OpenSimDocument Version="40000">\n<ExternalLoads name="grf">\n'
     f"  <objects>{loads}\n  </objects>\n  <datafile>{os.path.basename(grf_file)}</datafile>\n"
     f"</ExternalLoads>\n</OpenSimDocument>\n")
+if os.environ.get("GRF_ONLY"):  # batch.py: rra.py needs only the GRF files
+    sys.exit()
 
 # --- 2. reserves: pelvis residuals + leg joints (model already has lumbar/arm actuators, no muscles there)
 have = {osim.CoordinateActuator.safeDownCast(a).get_coordinate()
@@ -212,19 +258,24 @@ open(setup, "w").write(f"""<?xml version="1.0" encoding="UTF-8"?>
       <in_degrees>true</in_degrees><use_model_force_set>true</use_model_force_set>
       <activation_exponent>2</activation_exponent><use_muscle_physiology>true</use_muscle_physiology>
       <optimizer_convergence_criterion>0.0001</optimizer_convergence_criterion>
-      <optimizer_max_iterations>200</optimizer_max_iterations>
+      <optimizer_max_iterations>1000</optimizer_max_iterations>
     </StaticOptimization>
   </objects></AnalysisSet>
   <external_loads_file>external_loads.xml</external_loads_file>
   <coordinates_file>{ik_file}</coordinates_file>
-  <lowpass_cutoff_frequency_for_coordinates>{LOWPASS}</lowpass_cutoff_frequency_for_coordinates>
+  <lowpass_cutoff_frequency_for_coordinates>{-1 if USE_RRA else LOWPASS}</lowpass_cutoff_frequency_for_coordinates>
 </AnalyzeTool>
 </OpenSimDocument>
 """)
 cwd = os.getcwd()
 os.chdir(SO_DIR)  # force_set_files / external loads resolve relative to here
 try:
+    osim.Logger.removeFileSink()
+    if os.path.exists("so.log"):
+        os.remove("so.log")
+    osim.Logger.addFileSink("so.log")  # so_qc.py reads optimizer failures ("could not find a solution at time")
     osim.AnalyzeTool(setup, True).run()
+    osim.Logger.removeFileSink()
 finally:
     os.chdir(cwd)
 

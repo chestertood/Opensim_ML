@@ -17,3 +17,7 @@ __pycache__/
 *.mkv
 *.exe
 *.pkg
+
+# group2: downloaded on demand by fetch_dj.py (Figshare, CC BY 4.0); DJ.mat alone is 545 MB
+group2_landing_muscle/data_acl_landing/Kinematic_data/Joint_angles/
+group2_landing_muscle/data_acl_landing/Kinematic_data/Raw_c3d_files/

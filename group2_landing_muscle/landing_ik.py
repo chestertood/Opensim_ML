@@ -8,6 +8,7 @@ Lab is z-up, OpenSim is y-up -> rotate -90 deg about x.
 import os
 import sys
 
+import numpy as np
 import opensim as osim
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -44,10 +45,24 @@ def to_trc(c3d, name):
     return trc, markers.getIndependentColumn()
 
 
+def plate_mass(sub):
+    """Body mass (kg) from the static trial: mean vertical GRF of both plates / g (subject stands on both).
+    participant_log weights can be off by up to ~7 kg (sub01: log 58, plates 65.1, also 64.6-65.2 kg in every
+    still phase of its DJ trials), so the model is scaled to this. None if the subject was not on the plates."""
+    c3d = os.path.join(DATA, "Kinematic_data", "Raw_c3d_files", sub, "static.c3d")
+    a = osim.C3DFileAdapter()
+    f = a.getForcesTable(a.read(c3d)).flatten()
+    fz = sum(abs(f.getDependentColumn(f"f{k}_3").to_numpy()) for k in "12")  # lab z-up
+    fz = fz[~np.isnan(fz)]
+    return fz.mean() / 9.81 if len(fz) and fz.mean() > 200 else None
+
+
 def scale(sub, mass, height):
+    """mass = participant_log weight, used only if the static trial has no force-plate data (plate_mass)."""
     raw = os.path.join(DATA, "Kinematic_data", "Raw_c3d_files", sub)
     if not os.path.exists(os.path.join(raw, "static.c3d")):
         raise FileNotFoundError(f"{sub} has no static.c3d in the dataset, cannot scale")
+    mass = plate_mass(sub) or mass
     trc, t = to_trc(os.path.join(raw, "static.c3d"), sub + "_static")
     model = os.path.join(OUT, sub + "_scaled.osim")
     # setup ships "##" placeholders for mass/height; ScaleTool height is in mm
@@ -69,13 +84,33 @@ def scale(sub, mass, height):
     return model
 
 
-def ik(trial, model):
+CROP_PRE, CROP_POST = 0.4, 0.3  # s kept before IC / after the first contact ends (RRA lead-in 0.15 s + filter edges)
+
+
+def landing_span(grf_file, fz_min=20.0):
+    """(IC, end of first contact) from the raw plates of <trial>_grf.mot; no take-off (SLH) -> IC + 0.4 s."""
+    tab = osim.TimeSeriesTable(grf_file)
+    t = np.array(tab.getIndependentColumn())
+    fz = sum(np.nan_to_num(tab.getDependentColumn(f"f{p}_2").to_numpy()) for p in "12")  # y = vertical
+    on = t[np.argmax(fz > fz_min)]
+    air = (t > on + 0.05) & (fz < fz_min)
+    return on, (t[np.argmax(air)] if air.any() else on + 0.4)
+
+
+def ik(trial, model, crop=False):
+    """crop=True (batch.py): only the first landing +- margins, ~5x faster than the whole ~6 s trial.
+    landing_dataset.py keeps the whole trial (its summary columns are whole-trial maxima)."""
     trc, t = to_trc(os.path.join(DATA, "Kinematic_data", "Raw_c3d_files", "sub" + trial[1:3], trial + ".c3d"), trial)
+    t0, t1 = t[0], t[-1]
+    if crop:
+        on, off = landing_span(os.path.join(OUT, trial + "_grf.mot"))
+        t0, t1 = max(t0, on - CROP_PRE), min(t1, off + CROP_POST)
+    osim.Logger.setLevelString("warn")  # "info" prints every IK frame into the log
     tool = osim.InverseKinematicsTool(IK_SETUP)
     tool.set_model_file(model)
     tool.set_marker_file(trc)
-    tool.setStartTime(t[0])
-    tool.setEndTime(t[-1])
+    tool.setStartTime(t0)
+    tool.setEndTime(t1)
     tool.set_output_motion_file(os.path.join(OUT, trial + "_ik.mot"))
     tool.set_results_directory(OUT)
     tool.run()

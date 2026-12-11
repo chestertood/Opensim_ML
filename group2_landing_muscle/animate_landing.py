@@ -27,6 +27,18 @@ def load(fn):
     return lines[k + 1].split("\t"), np.loadtxt(lines[k + 2:])
 
 
+ABSORB_MAX = 0.25  # s after IC: cap on the absorption phase (DJ peak knee flexion is ~100-150 ms)
+
+
+def absorption_end(q_file, ic, sides="rl"):
+    """End of the landing absorption phase = time of peak knee flexion after IC, per leg -> {side: time s}.
+    Outcomes, QC and the DL dataset stop here: in push-off SO's rigid tendon makes fast-shortening plantarflexors
+    drop to 0 N (sub01 DJ_f_t2: soleus fiber at 1.7x max shortening velocity) and reserves take over."""
+    h, q = load(q_file)
+    w = (q[:, 0] > ic) & (q[:, 0] <= ic + ABSORB_MAX)
+    return {s: q[w, 0][np.argmax(q[w, h.index(f"knee_angle_{s}")])] for s in sides}
+
+
 LIFT = 0.20  # m; view model only: road is a slab 0..LIFT and the body rides LIFT higher (ground_pelvis offset),
              # so the road top is not coplanar with the GUI's own floor at y=0 (that flickered)
 
