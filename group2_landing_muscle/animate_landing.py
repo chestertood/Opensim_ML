@@ -1,6 +1,7 @@
 """Side-view stick figure of an IK result + vertical GRF -> outputs/<trial>.gif (no OpenSim GUI needed).
 
     python animate_landing.py s01_CMJ_t1 sub01
+    python animate_landing.py s01_DJ_t1 sub01 1.7 3.4     # only 1.7-3.4 s (step-off -> landing -> jump)
 """
 import os
 import sys
@@ -83,7 +84,7 @@ def add_scene(model_file, ik_file, out_file):
     model.printToXML(out_file)
 
 
-def main(trial, sub):
+def main(trial, sub, t_from=None, t_to=None):
     model = osim.Model(os.path.join(OUT, sub + "_scaled.osim"))
     state = model.initSystem()
     head, q = load(os.path.join(OUT, trial + "_ik.mot"))
@@ -101,7 +102,9 @@ def main(trial, sub):
         p = lambda b, x: [bodies.get(b).findStationLocationInGround(state, osim.Vec3(*x)).get(k) for k in (2, 1)]  # side view: lab x is left-right
         return [np.array([p(b, x) for b, x in CHAIN] + [p(b.format(s=s), x) for b, x in LEG]) for s in "rl"]
 
-    rows = range(0, len(q), STEP)
+    t0 = float(t_from) if t_from else q[0, 0]
+    t1 = float(t_to) if t_to else q[-1, 0]
+    rows = [i for i in range(0, len(q), STEP) if t0 <= q[i, 0] <= t1]
     frames = [pts(q[i]) for i in rows]
     times = q[list(rows), 0]
 
@@ -114,6 +117,7 @@ def main(trial, sub):
     ax.set_ylim(-0.1, 2.0)
     ax.set_title(f"{trial}  (red = right leg)")
     ax2.plot(g[:, 0], fz / bw)
+    ax2.set_xlim(t0, t1)
     ax2.set_xlabel("time (s)")
     ax2.set_ylabel("vertical GRF (x body weight)")
     cursor = ax2.axvline(times[0], color="r")
@@ -131,4 +135,4 @@ def main(trial, sub):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:3])
+    main(*sys.argv[1:5])
