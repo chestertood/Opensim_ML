@@ -44,7 +44,10 @@ GRID = dict(K=(1e5, 2e5, 5e5, 1e6, 3e6),      # BODY_K: contact stiffness
             C=(0.1, 0.3, 0.6, 1.0),           # BODY_C: dissipation (s/m); high C blows up at speed (2D: C=1 -> 118 kN)
             S=(1.0, 1.25, 1.5))               # SPHERE_SCALE: sphere radius x (thicker soft tissue)
 WORKERS = 6
-FIT_ON = "force"       # "force" = bag force 1.96 kN (pressure sensors) | "accel" = bag IMU 8.8 g (= 4.3 kN)
+FIT_ON = "accel"       # "accel" = bag IMU 8.8 g (= 4.3 kN) | "force" = bag pressure sensors 1.96 kN
+# Why accel (sweep 2026-12-16, outputs/calibration.csv): the sim cannot match both. Fitting 1.96 kN needs K=2e5 -> bag only 3.7 g
+# (measured 8.8) and 10 cm sphere overlap. Mass x IMU accel is the net force on the bag (Newton), pressure sensors that cover
+# part of the contact read low (paper: 17 % gap between its own two sensor sets), and 4-5 kN matches the later Seminati bag studies.
 MAX_PEN = 0.05         # m: largest sphere overlap that still looks like soft tissue, not passing through
 TACKLER = dict(H=1.80, mass=85.0, speed=0.0, technique="shoulder")   # standing still (as in the benchmark)
 # =====================================================================

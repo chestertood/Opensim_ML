@@ -40,7 +40,11 @@ ACCURACY = 1e-3       # same as tackle_dataset.py
 JOINT_KC = T2.JOINT_KC                  # 2D values for a 70 kg person; limbs split over 2 sides below
 BODY_C, GROUND_K, GROUND_C, MU = T2.BODY_C, T2.GROUND_K, T2.GROUND_C, T2.MU
 # person-person stiffness: the 2D value (2e5) let the small 3D spheres sink ~16 cm into each other (bodies passed
-# through). Sweep (shoulder drive): 2e5 ~20 cm, 1e6 ~7 cm, 3e6 ~4 cm (= soft tissue), 1e7 ~2 cm sink. NOT calibrated to force.
+# through). Sweep (shoulder drive): 2e5 ~20 cm, 1e6 ~7 cm, 3e6 ~4 cm (= soft tissue), 1e7 ~2 cm sink.
+# CALIBRATED (calibrate.py, 2026-12-16): BODY_K 3e6 + BODY_C 0.3 + SPHERE_SCALE 1.0 reproduce Seminati et al. 2015 (50 kg bag at
+# 4.06 m/s into a standing tackler): bag 8.64 g vs measured 8.80 +- 0.60 g (-0.27 SD), 4.6 kN, 4.6 cm overlap, 52 ms contact.
+# Fitted to the bag IMU, not the 1.96 kN pressure-sensor force (see FIT_ON in calibrate.py). One benchmark only: whole
+# player-vs-player tackles are not validated yet (next: calibrate.py --validate vs mouthguard head g).
 BODY_K = 3e6
 SPHERE_SCALE = 1.0    # x radius of the person-person spheres (soft tissue thickness); calibrate.py sweeps it with BODY_K/BODY_C
 TACKLE_X, TACKLE_Z = 0.0, 0.0   # m: collision at the ground origin = the OpenSim GUI's view / rotation centre (still on the pitch)

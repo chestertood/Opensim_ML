@@ -24,7 +24,8 @@ then rank which body region is most at risk. All simulator forces are NOT calibr
 - Step 5 (force part): `calibrate.py` = contact calibration vs Seminati et al. 2015 ISBS (50 kg bag at 4.06 m/s into a standing tackler,
   1.96 +- 0.26 kN). Sweeps BODY_K x BODY_C x SPHERE_SCALE (new knob in tackle_3d.py). After it: new BODY_* values -> new dataset with a new SEED,
   then rerun clean_data / train_models / tune_models. `calibrate.py --validate <csv>` compares head g with mouthguard data (verify Field 2023 numbers).
-- Suggested run order: `calibrate.py` (minutes) -> `tackle3d_dataset.py` (new SEED, ~2.3 h) -> `clean_data.py` -> `train_models.py` -> `tune_models.py`.
+- **Calibration run (60 runs, <1 min): the current constants are already calibrated** (fit to bag IMU 8.8 g; see calibrate.py FIT_ON).
+  dataset_3 stays valid: NO dataset rebuild. Run order now: `calibrate.py --validate outputs/tackle3d_dataset_3.csv` -> `train_models.py` -> `tune_models.py`.
 
 ## Planned (in this order)
 1. **Two-stage (hurdle) model** for zero-heavy targets (shoulder 35% zero, head force 59%, shank 71%): classify hit / no-hit, then regress the hit cases.

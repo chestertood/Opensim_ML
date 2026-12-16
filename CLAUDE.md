@@ -47,7 +47,10 @@ Peaks are taken in the first `WINDOW` = 0.3 s (the hit, not the fall). For ML sp
 - Speed (measured, 12-16 workers): ~40-50 s/case median; 500 cases 38 min, 2000 cases 141 min. `N` in the settings box is 2000 right now (don't rerun by accident).
 - Windows: `pip install -r requirements.txt` needs `PYTHONUTF8=1` (Thai comment in the file).
 - (old, 2026-12-15) 6-case test passed. Speed then: ~20 s/case with 1 tackler, 70-100 s with 3 (6 cores).
-- 2026-12-16 (this machine): `calibrate.py` written (not run), `SPHERE_SCALE` knob + `set_pose()` added to tackle_3d.py (behaviour unchanged at
+- 2026-12-16 calibration RUN: current BODY_K 3e6 / BODY_C 0.3 / SPHERE_SCALE 1.0 already match the Seminati 2015 bag IMU
+  (8.64 vs 8.80 +- 0.60 g, 4.6 kN, 4.6 cm overlap) -> **tackle3d_dataset_3.csv stays valid, no rebuild**. Fitted to IMU accel, not the
+  1.96 kN pressure force (can't match both; reasons in calibrate.py FIT_ON). Next check: `calibrate.py --validate` on dataset_3 (mouthguard head g).
+- 2026-12-16 (this machine): `calibrate.py` written, `SPHERE_SCALE` knob + `set_pose()` added to tackle_3d.py (behaviour unchanged at
   SPHERE_SCALE = 1). Next: run the sweep, paste best BODY_K/BODY_C/SPHERE_SCALE into tackle_3d.py, rerun the dataset with a new SEED
   (`tackle3d_dataset_3.csv` was made with the uncalibrated BODY_K = 3e6: not comparable), then `--validate`.
 - Next (not started, ask the user): head-position setting
