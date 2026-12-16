@@ -1,0 +1,135 @@
+"""Train and compare 12 regression models on the cleaned carrier dataset (output of clean_data.py).
+
+Same split / same CV / same preprocessing for every model, so the table is a fair comparison.
+Preprocessing inside each pipeline (fit on train only): NaN -> 0 (has_t2/has_t3 flags tell the model the tackler is missing),
+StandardScaler for models that need it, target: log1p for head_g/hic15, standardized raw value for the per-region forces (inverse applied before scoring, so R2/MAE are on the original scale).
+Output: outputs/ml2/metrics_long.csv, r2_test.csv, mae_test.csv, r2_heatmap.png, models/<target>.joblib (best model per target)
+Run:  python train_models.py [clean.csv]      (default: newest outputs/clean/*_clean.csv)
+Values are NOT calibrated (simulator forces are 2-3x higher than measured): compare models and conditions, not absolute kN.
+"""
+import glob
+import os
+import sys
+import warnings
+
+import joblib
+import matplotlib
+import numpy as np
+import pandas as pd
+from sklearn.base import clone
+from sklearn.compose import TransformedTargetRegressor
+from sklearn.ensemble import ExtraTreesRegressor, HistGradientBoostingRegressor, RandomForestRegressor
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import ElasticNet, Lasso, LinearRegression, Ridge
+from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_error
+from sklearn.model_selection import KFold, cross_val_predict, train_test_split
+from sklearn.neighbors import KNeighborsRegressor
+from sklearn.neural_network import MLPRegressor
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import PolynomialFeatures, StandardScaler
+from sklearn.svm import SVR
+from sklearn.tree import DecisionTreeRegressor
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+warnings.filterwarnings("ignore")
+
+# ========================= ปรับตรงนี้ =========================
+TARGETS = ["head_g", "hic15", "contact_total_N", "contact_thigh_knee_N", "contact_chest_N", "contact_shoulder_N", "contact_head_N"]
+LOG_TARGETS = {"head_g", "hic15"}   # เป้าหมายที่ใช้ log1p (เบ้ขวา ไม่มีศูนย์) ส่วนแรงรายส่วนมีศูนย์เยอะ ใช้ค่าดิบ
+TEST_SIZE = 0.2        # แบ่งชุดทดสอบ (1 แถวต่อ case จึงแบ่งตามแถวได้)
+CV = 5
+SEED = 0
+# =============================================================
+
+
+def models():
+    sc = lambda m: Pipeline([("sc", StandardScaler()), ("m", m)])
+    return {
+        "01 LinearRegression": sc(LinearRegression()),
+        "02 Ridge": sc(Ridge(alpha=10)),
+        "03 Lasso": sc(Lasso(alpha=0.01, max_iter=20000)),
+        "04 ElasticNet": sc(ElasticNet(alpha=0.01, l1_ratio=0.5, max_iter=20000)),
+        "05 Poly2+Ridge": Pipeline([("sc", StandardScaler()), ("poly", PolynomialFeatures(2, include_bias=False)),
+                                    ("sc2", StandardScaler()), ("m", Ridge(alpha=300))]),
+        "06 KNN": sc(KNeighborsRegressor(10, weights="distance")),
+        "07 DecisionTree": DecisionTreeRegressor(max_depth=8, min_samples_leaf=5, random_state=SEED),
+        "08 SVR_rbf": sc(SVR(C=3.0, epsilon=0.1)),
+        "09 RandomForest": RandomForestRegressor(400, min_samples_leaf=2, random_state=SEED, n_jobs=-1),
+        "10 HistGB": HistGradientBoostingRegressor(max_iter=300, learning_rate=0.05, random_state=SEED),
+        "11 ExtraTrees": ExtraTreesRegressor(400, min_samples_leaf=2, random_state=SEED, n_jobs=-1),
+        "12 MLP": sc(MLPRegressor((64, 32), alpha=1e-3, early_stopping=True, max_iter=2000, random_state=SEED)),
+    }
+
+
+def feature_columns(d):
+    """Numeric inputs only: drop outputs (loads, head kinematics, risk flags), ids, raw angles and string columns."""
+    out = set(TARGETS) | {"head_rad_s2", "case", "sim_s", "no_contact", "any_flag", "angle", "contact_angle", "closing_speed"}
+    cols = []
+    for c in d.select_dtypes("number"):
+        raw_angle = c.startswith("t") and c[1:2] in "123" and (c.endswith("_angle") or c.endswith("contact_angle"))
+        if c in out or c.startswith(("contact_", "risk")) or c.endswith("_xBW") or raw_angle:
+            continue
+        cols.append(c)
+    return cols
+
+
+def main():
+    files = sorted(glob.glob(os.path.join("outputs", "clean", "*_clean.csv")))
+    src = sys.argv[1] if len(sys.argv) > 1 else files[-1]
+    d = pd.read_csv(src)
+    feats = feature_columns(d)
+    X = d[feats]
+    tr, te = train_test_split(np.arange(len(d)), test_size=TEST_SIZE, random_state=SEED)
+    print(f"{src}: {len(d)} rows, {len(feats)} features, train {len(tr)} / test {len(te)}")
+    out = os.path.join("outputs", "ml2")
+    os.makedirs(os.path.join(out, "models"), exist_ok=True)
+
+    rows, fitted = [], {}
+    for t in TARGETS:
+        y = d[t].to_numpy()
+        for name, est in models().items():
+            body = lambda: Pipeline([("imp", SimpleImputer(strategy="constant", fill_value=0)), ("est", clone(est))])
+            if t in LOG_TARGETS:
+                pipe = lambda: TransformedTargetRegressor(body(), func=np.log1p, inverse_func=np.expm1)
+            else:   # raw target, standardized (log + expm1 explodes for linear models on targets that are 0 in many cases)
+                pipe = lambda: TransformedTargetRegressor(body(), transformer=StandardScaler())
+            cv = cross_val_predict(pipe(), X.iloc[tr], y[tr], cv=KFold(CV, shuffle=True, random_state=SEED))
+            m = pipe().fit(X.iloc[tr], y[tr])
+            p = m.predict(X.iloc[te])
+            rows.append(dict(target=t, model=name, r2_cv=r2_score(y[tr], cv), r2_test=r2_score(y[te], p),
+                             mae_test=mean_absolute_error(y[te], p), rmse_test=root_mean_squared_error(y[te], p)))
+            fitted[(t, name)] = m
+        r = pd.DataFrame(rows)
+        r = r[r.target == t].sort_values("r2_test", ascending=False)
+        print(f"\n{t}  (median {np.median(y):.1f})")
+        print(r[["model", "r2_cv", "r2_test", "mae_test"]].round(3).to_string(index=False))
+    res = pd.DataFrame(rows).round(4)
+    res.to_csv(os.path.join(out, "metrics_long.csv"), index=False)
+    r2 = res.pivot(index="model", columns="target", values="r2_test")[TARGETS]
+    r2.to_csv(os.path.join(out, "r2_test.csv"))
+    res.pivot(index="model", columns="target", values="mae_test")[TARGETS].to_csv(os.path.join(out, "mae_test.csv"))
+
+    fig, ax = plt.subplots(figsize=(11, 6))
+    im = ax.imshow(r2.clip(lower=-0.2).to_numpy(), cmap="viridis", vmin=-0.2, vmax=0.8, aspect="auto")
+    ax.set_xticks(range(len(TARGETS)), TARGETS, rotation=30, ha="right")
+    ax.set_yticks(range(len(r2)), r2.index)
+    for i in range(len(r2)):
+        for j in range(len(TARGETS)):
+            ax.text(j, i, f"{r2.iat[i, j]:.2f}", ha="center", va="center", color="w", fontsize=8)
+    fig.colorbar(im, label="R² (test)")
+    ax.set_title("R² on the held-out test set (log1p target, original-scale score)")
+    fig.tight_layout()
+    fig.savefig(os.path.join(out, "r2_heatmap.png"), dpi=110)
+
+    for t in TARGETS:   # keep the best model per target (chosen by CV score, not by the test score)
+        best = res[res.target == t].sort_values("r2_cv", ascending=False).iloc[0]["model"]
+        joblib.dump(dict(model=fitted[(t, best)], features=feats, name=best), os.path.join(out, "models", f"{t}.joblib"))
+    print("\nbest model per target (by CV):")
+    print(res.loc[res.groupby("target")["r2_cv"].idxmax(), ["target", "model", "r2_cv", "r2_test"]].set_index("target").loc[TARGETS].to_string())
+    print("saved ->", out)
+
+
+if __name__ == "__main__":
+    main()

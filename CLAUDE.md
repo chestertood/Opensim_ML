@@ -39,9 +39,13 @@ opp_mass, opp_speed_max, head_g, head_rad_s2, hic15, contact_total_N, contact_{h
 {neck,shoulder_r/l,elbow_r/l,hip_r/l,knee_r/l,ankle_r/l}_xBW, case, sim_s` (+ `error` if a case failed).
 Peaks are taken in the first `WINDOW` = 0.3 s (the hit, not the fall). For ML split train/test by `case`.
 
-### Status (2026-12-15)
-- 6-case test with techniques + 1-3 tacklers passed (no failures). `N = 6` in the settings box right now.
-- Speed: ~20 s/case with 1 tackler, 70-100 s with 3 (6 cores). 2000 mixed cases ~5 h; 500 ~1.3 h.
+### Status (2026-12-16)
+- Dataset is now **carrier-only** (`CARRIER_ONLY = True`: 1 row per tackle, tackler inputs in `t1_*..t3_*`, `no_contact` flag). Main set: `tackle3d_dataset_3.csv`, 2000 cases, SEED=3.
+- ML pipeline built: `clean_data.py` -> `train_models.py` (12 models), `add_risk_flags.py` (rough injury-reference flags), `train_carrier.py` (early quick test).
+  Best R2 (test): total force 0.74, head_g 0.69. Plan and rules: **`group1_rugby_tackle/tackle_3d/NEXT_STEPS.md`** (read it first).
+- Speed (measured, 12-16 workers): ~40-50 s/case median; 500 cases 38 min, 2000 cases 141 min. `N` in the settings box is 2000 right now (don't rerun by accident).
+- Windows: `pip install -r requirements.txt` needs `PYTHONUTF8=1` (Thai comment in the file).
+- (old, 2026-12-15) 6-case test passed. Speed then: ~20 s/case with 1 tackler, 70-100 s with 3 (6 cores).
 - Next (not started, ask the user): full dataset run; force calibration (BODY_K/C, sphere size); head-position setting
   (head on the collision line vs beside); chop / smother / behind / spear presets; ground-reaction columns; CSV for muscle_tackle.py;
   check overlap with Cazzola/Silvestros OpenSim tackle work before fixing the research topic.
