@@ -24,6 +24,7 @@ also needs the OpenSim 4.6 GUI installed (it loads `Documents/OpenSim/*/Models/R
 | `tackle3d_dataset.py` | **Dataset generator.** Settings box at the top (N, SEED, WORKERS, N_TACKLERS, TECHNIQUES, ANGLE, DELAY, HEIGHT, BMI, speeds, WINDOW). Multiprocessing. Writes `outputs/tackle3d_dataset_<k>.csv` (next free k, never overwrites). |
 | `run_techniques.py` | upright / shoulder / dive head-on comparison -> GIFs + `techniques_compare.png/.csv`. |
 | `muscle_tackle.py` | "Way 3": two Rajagopal2016 muscle models merged via XML, colliding. ~157 s per 1 s sim. GIF/.osim/.sto only, **no CSV yet**. Still places players at the pitch centre z=-20 and along the angle line (not updated like tackle_3d.py). |
+| `calibrate.py` | Contact calibration (written 2026-12-16, **not run yet**). Benchmark = Seminati et al. 2015 ISBS: 50 kg bag at 4.06 m/s into a standing tackler, 1.96 +- 0.26 kN (bag 8.8 g). Sweeps BODY_K x BODY_C x SPHERE_SCALE (60 runs) -> `outputs/calibration.csv` + best values. `--validate <dataset.csv>` compares head g with mouthguard medians (values to verify in Field et al. 2023). |
 | `rugby_field.py` | World Rugby pitch geometry for the OpenSim GUI (`CENTER_Z = -20`, visual only). |
 | `tackle_techniques.py` | Schematic PDF of 12 tackle techniques (only 1-3 + dive_chest are simulated). |
 
@@ -46,7 +47,10 @@ Peaks are taken in the first `WINDOW` = 0.3 s (the hit, not the fall). For ML sp
 - Speed (measured, 12-16 workers): ~40-50 s/case median; 500 cases 38 min, 2000 cases 141 min. `N` in the settings box is 2000 right now (don't rerun by accident).
 - Windows: `pip install -r requirements.txt` needs `PYTHONUTF8=1` (Thai comment in the file).
 - (old, 2026-12-15) 6-case test passed. Speed then: ~20 s/case with 1 tackler, 70-100 s with 3 (6 cores).
-- Next (not started, ask the user): full dataset run; force calibration (BODY_K/C, sphere size); head-position setting
+- 2026-12-16 (this machine): `calibrate.py` written (not run), `SPHERE_SCALE` knob + `set_pose()` added to tackle_3d.py (behaviour unchanged at
+  SPHERE_SCALE = 1). Next: run the sweep, paste best BODY_K/BODY_C/SPHERE_SCALE into tackle_3d.py, rerun the dataset with a new SEED
+  (`tackle3d_dataset_3.csv` was made with the uncalibrated BODY_K = 3e6: not comparable), then `--validate`.
+- Next (not started, ask the user): head-position setting
   (head on the collision line vs beside); chop / smother / behind / spear presets; ground-reaction columns; CSV for muscle_tackle.py;
   check overlap with Cazzola/Silvestros OpenSim tackle work before fixing the research topic.
 - Older 2D model: `group1_rugby_tackle/tackle_2person/` (see AI_CONTEXT.md there).

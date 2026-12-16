@@ -42,6 +42,7 @@ BODY_C, GROUND_K, GROUND_C, MU = T2.BODY_C, T2.GROUND_K, T2.GROUND_C, T2.MU
 # person-person stiffness: the 2D value (2e5) let the small 3D spheres sink ~16 cm into each other (bodies passed
 # through). Sweep (shoulder drive): 2e5 ~20 cm, 1e6 ~7 cm, 3e6 ~4 cm (= soft tissue), 1e7 ~2 cm sink. NOT calibrated to force.
 BODY_K = 3e6
+SPHERE_SCALE = 1.0    # x radius of the person-person spheres (soft tissue thickness); calibrate.py sweeps it with BODY_K/BODY_C
 TACKLE_X, TACKLE_Z = 0.0, 0.0   # m: collision at the ground origin = the OpenSim GUI's view / rotation centre (still on the pitch)
 OUT = os.path.join(HERE, "outputs")
 
@@ -97,6 +98,7 @@ def add_person(model, n, H, mass, color):
                         "heel" + side: ("foot" + side, (-0.2 * fl, -ah + rf, 0), rf),
                         "toe" + side: ("foot" + side, (0.75 * fl, -ah + rf, 0), rf)})
     for g, (body, c, r) in spheres.items():
+        r = r if g.startswith(("heel", "toe")) else r * SPHERE_SCALE
         model.addContactGeometry(osim.ContactSphere(r, osim.Vec3(*c), b[body], f"{n}_{g}"))
 
     shapes = {"upper": osim.Ellipsoid(0.12, L["upper"] / 2, 0.18), "head": osim.Sphere(0.10)}
@@ -155,6 +157,31 @@ def add_joint_forces(model, n, mass, q0):
             model.addForce(osim.CoordinateLimitForce(f"{n}_{j}{side}", hi, 50, lo, 50, 0.5, 5))
 
 
+def set_pose(model, state, n, p, heading):
+    """Start pose, heading, speed of person n at the tackle point; feet on the grass (or lowest point at lift)."""
+    cs = model.getCoordinateSet()
+    q0 = posture(p)
+    cs.get(f"{n}_base_ry").setValue(state, np.radians(heading), False)
+    cs.get(f"{n}_base_rz").setValue(state, np.radians(q0["base_rz"]), False)
+    for j in ("hip", "shoulder"):
+        for side in ("_r", "_l"):
+            cs.get(f"{n}_{j}{side}_rz").setValue(state, np.radians(q0[j]), False)
+    cs.get(f"{n}_neck_rz").setValue(state, np.radians(q0["neck"]), False)
+    for j in ("knee", "ankle", "elbow"):
+        for side in ("_r", "_l"):
+            cs.get(f"{n}_{j}{side}").setValue(state, np.radians(q0[j]), False)
+    h = np.radians(heading)
+    cs.get(f"{n}_base_tx").setSpeedValue(state, p["speed"] * np.cos(h))
+    cs.get(f"{n}_base_tz").setSpeedValue(state, -p["speed"] * np.sin(h))
+    cs.get(f"{n}_base_tx").setValue(state, TACKLE_X, False)
+    cs.get(f"{n}_base_tz").setValue(state, TACKLE_Z, False)
+    model.realizePosition(state)
+    on = ("heel_r", "heel_l", "toe_r", "toe_l") if q0["lift"] == 0 else BODY_SPHERES + ("heel_r", "heel_l", "toe_r", "toe_l")
+    low = min(centre(model, state, f"{n}_{g}")[1] - radius(model, f"{n}_{g}") for g in on)
+    cs.get(f"{n}_base_ty").setValue(state, q0["lift"] - low, False)   # standing: feet on grass; airborne: lowest point at lift
+    cs.get(f"{n}_base_ty").setSpeedValue(state, q0["vy"])
+
+
 def build(carrier=CARRIER, tacklers=TACKLERS):
     """Returns model, state, people list [(name, role, dict, heading_deg)]."""
     model = osim.Model()
@@ -179,28 +206,8 @@ def build(carrier=CARRIER, tacklers=TACKLERS):
     model.finalizeConnections()
 
     state = model.initSystem()
-    cs = model.getCoordinateSet()
     for n, role, p, heading in people:
-        q0 = posture(p)
-        cs.get(f"{n}_base_ry").setValue(state, np.radians(heading), False)
-        cs.get(f"{n}_base_rz").setValue(state, np.radians(q0["base_rz"]), False)
-        for j in ("hip", "shoulder"):
-            for side in ("_r", "_l"):
-                cs.get(f"{n}_{j}{side}_rz").setValue(state, np.radians(q0[j]), False)
-        cs.get(f"{n}_neck_rz").setValue(state, np.radians(q0["neck"]), False)
-        for j in ("knee", "ankle", "elbow"):
-            for side in ("_r", "_l"):
-                cs.get(f"{n}_{j}{side}").setValue(state, np.radians(q0[j]), False)
-        h = np.radians(heading)
-        cs.get(f"{n}_base_tx").setSpeedValue(state, p["speed"] * np.cos(h))
-        cs.get(f"{n}_base_tz").setSpeedValue(state, -p["speed"] * np.sin(h))
-        cs.get(f"{n}_base_tx").setValue(state, TACKLE_X, False)
-        cs.get(f"{n}_base_tz").setValue(state, TACKLE_Z, False)
-        model.realizePosition(state)
-        on = ("heel_r", "heel_l", "toe_r", "toe_l") if q0["lift"] == 0 else BODY_SPHERES + ("heel_r", "heel_l", "toe_r", "toe_l")
-        low = min(centre(model, state, f"{n}_{g}")[1] - radius(model, f"{n}_{g}") for g in on)
-        cs.get(f"{n}_base_ty").setValue(state, q0["lift"] - low, False)   # standing: feet on grass; airborne: lowest point at lift
-        cs.get(f"{n}_base_ty").setSpeedValue(state, q0["vy"])
+        set_pose(model, state, n, p, heading)
     for n, role, p, heading in people[1:]:
         # place along the RELATIVE motion (carrier runs too), so the two always meet; record the side actually hit
         h = np.radians(heading)

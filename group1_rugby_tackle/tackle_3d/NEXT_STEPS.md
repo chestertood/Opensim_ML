@@ -17,6 +17,15 @@ then rank which body region is most at risk. All simulator forces are NOT calibr
   Linear models 0.45-0.6 on total force, so the relation is non-linear.
 - `train_carrier.py` is the first quick RF/HistGB test (superseded by `train_models.py`).
 
+## Done 2026-12-16 evening on the first PC (code written, NOT run: tackle3d_dataset_3.csv is only on the 16-worker PC)
+- Step 1: `train_models.py` model **13 Hurdle(ExtraTrees)** = P(hit) x force-if-hit, trained on raw y. `python train_models.py --check` = synthetic self-check (passes).
+- Step 2: `tune_models.py` = RandomizedSearchCV (train part only, same split / transforms as train_models) for RF, HistGB, ExtraTrees, MLP, Hurdle
+  -> `outputs/ml2/tuned.csv`; replaces `models/<target>.joblib` only if CV improves. Run `train_models.py` first (it reads `metrics_long.csv` for the "gain" column).
+- Step 5 (force part): `calibrate.py` = contact calibration vs Seminati et al. 2015 ISBS (50 kg bag at 4.06 m/s into a standing tackler,
+  1.96 +- 0.26 kN). Sweeps BODY_K x BODY_C x SPHERE_SCALE (new knob in tackle_3d.py). After it: new BODY_* values -> new dataset with a new SEED,
+  then rerun clean_data / train_models / tune_models. `calibrate.py --validate <csv>` compares head g with mouthguard data (verify Field 2023 numbers).
+- Suggested run order: `calibrate.py` (minutes) -> `tackle3d_dataset.py` (new SEED, ~2.3 h) -> `clean_data.py` -> `train_models.py` -> `tune_models.py`.
+
 ## Planned (in this order)
 1. **Two-stage (hurdle) model** for zero-heavy targets (shoulder 35% zero, head force 59%, shank 71%): classify hit / no-hit, then regress the hit cases.
 2. **Hyperparameter tuning** of the top models (ExtraTrees, HistGB, RandomForest, MLP): `RandomizedSearchCV` inside the same CV, no test-set peeking.

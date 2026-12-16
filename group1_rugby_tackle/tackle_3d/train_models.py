@@ -5,6 +5,8 @@ Preprocessing inside each pipeline (fit on train only): NaN -> 0 (has_t2/has_t3 
 StandardScaler for models that need it, target: log1p for head_g/hic15, standardized raw value for the per-region forces (inverse applied before scoring, so R2/MAE are on the original scale).
 Output: outputs/ml2/metrics_long.csv, r2_test.csv, mae_test.csv, r2_heatmap.png, models/<target>.joblib (best model per target)
 Run:  python train_models.py [clean.csv]      (default: newest outputs/clean/*_clean.csv)
+      python train_models.py --check          (2 s self-check of the hurdle model, no dataset needed)
+Model 13 = two-stage hurdle (P(hit) x force-if-hit) for the zero-heavy region forces; trained on raw y (no target scaling).
 Values are NOT calibrated (simulator forces are 2-3x higher than measured): compare models and conditions, not absolute kN.
 """
 import glob
@@ -16,9 +18,9 @@ import joblib
 import matplotlib
 import numpy as np
 import pandas as pd
-from sklearn.base import clone
+from sklearn.base import BaseEstimator, RegressorMixin, clone
 from sklearn.compose import TransformedTargetRegressor
-from sklearn.ensemble import ExtraTreesRegressor, HistGradientBoostingRegressor, RandomForestRegressor
+from sklearn.ensemble import ExtraTreesClassifier, ExtraTreesRegressor, HistGradientBoostingRegressor, RandomForestRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import ElasticNet, Lasso, LinearRegression, Ridge
 from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_error
@@ -41,7 +43,32 @@ LOG_TARGETS = {"head_g", "hic15"}   # เป้าหมายที่ใช้
 TEST_SIZE = 0.2        # แบ่งชุดทดสอบ (1 แถวต่อ case จึงแบ่งตามแถวได้)
 CV = 5
 SEED = 0
+HIT_N = 1.0            # N: ต่ำกว่านี้ = ไม่โดนชนที่ส่วนนั้น (ใช้กับ hurdle model)
 # =============================================================
+
+
+class Hurdle(BaseEstimator, RegressorMixin):
+    """Two-stage model for targets that are 0 in many cases (shoulder 35 %, head force 59 % zero):
+    classifier P(hit) x regressor E[y | hit], fitted on the hit cases only. The product is the expected value
+    (the MSE-optimal prediction), so it is scored with R2 like every other model."""
+
+    def __init__(self, clf=None, reg=None, hit=HIT_N):
+        self.clf, self.reg, self.hit = clf, reg, hit
+
+    def fit(self, X, y):
+        y = np.asarray(y, float)
+        h = y > self.hit
+        self.always_ = h.all() or not h.any()          # one class only: no classifier needed
+        if not self.always_:
+            self.clf_ = clone(self.clf).fit(X, h)
+        self.reg_ = clone(self.reg).fit(X[h] if h.any() else X, y[h] if h.any() else y)
+        return self
+
+    def predict_proba_hit(self, X):
+        return np.ones(len(X)) if self.always_ else self.clf_.predict_proba(X)[:, 1]
+
+    def predict(self, X):
+        return self.predict_proba_hit(X) * self.reg_.predict(X)
 
 
 def models():
@@ -60,6 +87,8 @@ def models():
         "10 HistGB": HistGradientBoostingRegressor(max_iter=300, learning_rate=0.05, random_state=SEED),
         "11 ExtraTrees": ExtraTreesRegressor(400, min_samples_leaf=2, random_state=SEED, n_jobs=-1),
         "12 MLP": sc(MLPRegressor((64, 32), alpha=1e-3, early_stopping=True, max_iter=2000, random_state=SEED)),
+        "13 Hurdle(ExtraTrees)": Hurdle(ExtraTreesClassifier(400, min_samples_leaf=2, class_weight="balanced", random_state=SEED, n_jobs=-1),
+                                        ExtraTreesRegressor(400, min_samples_leaf=2, random_state=SEED, n_jobs=-1)),
     }
 
 
@@ -91,7 +120,9 @@ def main():
         y = d[t].to_numpy()
         for name, est in models().items():
             body = lambda: Pipeline([("imp", SimpleImputer(strategy="constant", fill_value=0)), ("est", clone(est))])
-            if t in LOG_TARGETS:
+            if name.startswith("13"):   # hurdle needs the raw zeros (a scaled target has no zeros)
+                pipe = body
+            elif t in LOG_TARGETS:
                 pipe = lambda: TransformedTargetRegressor(body(), func=np.log1p, inverse_func=np.expm1)
             else:   # raw target, standardized (log + expm1 explodes for linear models on targets that are 0 in many cases)
                 pipe = lambda: TransformedTargetRegressor(body(), transformer=StandardScaler())
@@ -131,5 +162,16 @@ def main():
     print("saved ->", out)
 
 
+def _check_hurdle():
+    """Tiny self-check: y = 0 for x < 0, else 10 + x -> hurdle R2 > 0.85, zero cases predicted < 10 % of a hit."""
+    rng = np.random.default_rng(0)
+    X = rng.uniform(-1, 1, (600, 2))
+    y = np.where(X[:, 0] < 0, 0.0, 10 + X[:, 0])
+    m = models()["13 Hurdle(ExtraTrees)"].fit(X[:400], y[:400])
+    p = m.predict(X[400:])
+    assert r2_score(y[400:], p) > 0.85 and np.median(p[X[400:, 0] < -0.2]) < 1.0, "hurdle self-check failed"
+    print("hurdle self-check ok")
+
+
 if __name__ == "__main__":
-    main()
+    _check_hurdle() if sys.argv[1:2] == ["--check"] else main()
