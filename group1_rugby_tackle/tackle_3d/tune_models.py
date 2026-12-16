@@ -29,7 +29,7 @@ warnings.filterwarnings("ignore")
 
 # ========================= ปรับตรงนี้ =========================
 ITER = 25              # จำนวนชุด hyperparameter ที่สุ่มลองต่อโมเดล
-TUNE = ["09 RandomForest", "10 HistGB", "11 ExtraTrees", "12 MLP", "13 Hurdle(ExtraTrees)"]
+TUNE = ["09 RandomForest", "10 HistGB", "11 ExtraTrees", "12 MLP", "13 Hurdle(ExtraTrees)", "14 XGBoost", "15 LightGBM"]
 # =============================================================
 leaf, feats_ = randint(1, 10), uniform(0.3, 0.7)          # min_samples_leaf, max_features (fraction)
 SPACE = {   # keys are relative to the model; "m__" = inside the scaler pipeline, "reg__"/"clf__" = hurdle stages
@@ -41,6 +41,12 @@ SPACE = {   # keys are relative to the model; "m__" = inside the scaler pipeline
                "m__learning_rate_init": loguniform(1e-4, 1e-2), "m__batch_size": [32, 64, 128]},
     "13 Hurdle(ExtraTrees)": {"clf__min_samples_leaf": leaf, "clf__max_features": feats_, "reg__min_samples_leaf": leaf,
                               "reg__max_features": feats_, "hit": [1.0, 10.0, 50.0]},
+    "14 XGBoost": {"n_estimators": randint(200, 1200), "learning_rate": loguniform(0.01, 0.2), "max_depth": randint(3, 10),
+                   "min_child_weight": loguniform(0.5, 20), "subsample": uniform(0.6, 0.4), "colsample_bytree": uniform(0.5, 0.5),
+                   "reg_lambda": loguniform(1e-3, 10)},
+    "15 LightGBM": {"n_estimators": randint(200, 1200), "learning_rate": loguniform(0.01, 0.2), "num_leaves": randint(8, 128),
+                    "min_child_samples": randint(5, 60), "subsample": uniform(0.6, 0.4), "colsample_bytree": uniform(0.5, 0.5),
+                    "reg_lambda": loguniform(1e-3, 10)},
 }
 
 
@@ -66,10 +72,11 @@ def main():
     base = pd.read_csv(os.path.join(out, "metrics_long.csv")) if os.path.exists(os.path.join(out, "metrics_long.csv")) else None
     print(f"{src}: {len(d)} rows, {len(feats)} features, train {len(tr)} / test {len(te)}, {ITER} draws x {TM.CV}-fold")
 
+    tune = [n for n in TUNE if n in TM.models()]   # xgboost / lightgbm drop out if not installed
     rows = []
     for t in TM.TARGETS:
         y = d[t].to_numpy()
-        for name in TUNE:
+        for name in tune:
             p, pre = pipe(name, TM.models()[name], t)
             search = RandomizedSearchCV(p, {pre + k: v for k, v in SPACE[name].items()}, n_iter=ITER, scoring="r2",
                                         cv=KFold(TM.CV, shuffle=True, random_state=TM.SEED), random_state=TM.SEED, n_jobs=-1)

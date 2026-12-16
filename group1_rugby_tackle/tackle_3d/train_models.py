@@ -1,4 +1,4 @@
-"""Train and compare 12 regression models on the cleaned carrier dataset (output of clean_data.py).
+"""Train and compare 15 regression models (13 = hurdle, 14/15 = XGBoost/LightGBM if installed) on the cleaned carrier dataset (output of clean_data.py).
 
 Same split / same CV / same preprocessing for every model, so the table is a fair comparison.
 Preprocessing inside each pipeline (fit on train only): NaN -> 0 (has_t2/has_t3 flags tell the model the tackler is missing),
@@ -31,6 +31,12 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import PolynomialFeatures, StandardScaler
 from sklearn.svm import SVR
 from sklearn.tree import DecisionTreeRegressor
+
+try:   # optional (NEXT_STEPS step 3): pip install xgboost lightgbm; skipped if missing
+    from lightgbm import LGBMRegressor
+    from xgboost import XGBRegressor
+except ImportError:
+    XGBRegressor = LGBMRegressor = None
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -89,7 +95,12 @@ def models():
         "12 MLP": sc(MLPRegressor((64, 32), alpha=1e-3, early_stopping=True, max_iter=2000, random_state=SEED)),
         "13 Hurdle(ExtraTrees)": Hurdle(ExtraTreesClassifier(400, min_samples_leaf=2, class_weight="balanced", random_state=SEED, n_jobs=-1),
                                         ExtraTreesRegressor(400, min_samples_leaf=2, random_state=SEED, n_jobs=-1)),
-    }
+    } | ({} if XGBRegressor is None else {
+        "14 XGBoost": XGBRegressor(n_estimators=600, learning_rate=0.03, max_depth=6, subsample=0.8, colsample_bytree=0.8,
+                                   random_state=SEED, n_jobs=-1),
+        "15 LightGBM": LGBMRegressor(n_estimators=600, learning_rate=0.03, num_leaves=31, subsample=0.8, subsample_freq=1,
+                                     colsample_bytree=0.8, random_state=SEED, n_jobs=-1, verbose=-1),
+    })
 
 
 def feature_columns(d):
@@ -171,6 +182,11 @@ def _check_hurdle():
     p = m.predict(X[400:])
     assert r2_score(y[400:], p) > 0.85 and np.median(p[X[400:, 0] < -0.2]) < 1.0, "hurdle self-check failed"
     print("hurdle self-check ok")
+    if XGBRegressor is not None:   # boosted trees must learn the same step function through the same log1p wrapper
+        for name in ("14 XGBoost", "15 LightGBM"):
+            m = TransformedTargetRegressor(models()[name], func=np.log1p, inverse_func=np.expm1).fit(X[:400], y[:400])
+            assert r2_score(y[400:], m.predict(X[400:])) > 0.85, f"{name} self-check failed"
+        print("xgboost / lightgbm self-check ok")
 
 
 if __name__ == "__main__":

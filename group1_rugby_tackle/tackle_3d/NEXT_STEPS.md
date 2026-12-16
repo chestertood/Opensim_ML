@@ -21,6 +21,8 @@ then rank which body region is most at risk. All simulator forces are NOT calibr
 - Step 1: `train_models.py` model **13 Hurdle(ExtraTrees)** = P(hit) x force-if-hit, trained on raw y. `python train_models.py --check` = synthetic self-check (passes).
 - Step 2: `tune_models.py` = RandomizedSearchCV (train part only, same split / transforms as train_models) for RF, HistGB, ExtraTrees, MLP, Hurdle
   -> `outputs/ml2/tuned.csv`; replaces `models/<target>.joblib` only if CV improves. Run `train_models.py` first (it reads `metrics_long.csv` for the "gain" column).
+- Step 3: models **14 XGBoost**, **15 LightGBM** in `train_models.py` (+ search spaces in `tune_models.py`); optional import, skipped if not
+  installed. Added to `requirements.txt` (xgboost 3.4.1, lightgbm 4.7.0): run `pip install -r requirements.txt` again. Self-check passes.
 - Step 5 (force part): `calibrate.py` = contact calibration vs Seminati et al. 2015 ISBS (50 kg bag at 4.06 m/s into a standing tackler,
   1.96 +- 0.26 kN). Sweeps BODY_K x BODY_C x SPHERE_SCALE (new knob in tackle_3d.py). After it: new BODY_* values -> new dataset with a new SEED,
   then rerun clean_data / train_models / tune_models. `calibrate.py --validate <csv>` compares head g with mouthguard data (verify Field 2023 numbers).
