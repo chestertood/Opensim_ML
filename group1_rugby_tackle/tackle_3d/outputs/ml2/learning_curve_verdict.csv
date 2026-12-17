@@ -1,0 +1,15 @@
+target,model,r2_full,gain_per_doubling,more_cases_worth
+head_g,11 ExtraTrees,0.6945,0.0275,True
+head_g,10 HistGB,0.6576,0.031,True
+hic15,11 ExtraTrees,0.5197,0.0279,True
+hic15,10 HistGB,0.5149,0.0484,True
+contact_total_N,11 ExtraTrees,0.7381,0.0239,True
+contact_total_N,10 HistGB,0.7077,0.0376,True
+contact_thigh_knee_N,11 ExtraTrees,0.7056,0.0184,False
+contact_thigh_knee_N,10 HistGB,0.653,0.0565,True
+contact_chest_N,11 ExtraTrees,0.6417,0.0221,True
+contact_chest_N,10 HistGB,0.5984,0.0361,True
+contact_shoulder_N,11 ExtraTrees,0.395,0.0637,True
+contact_shoulder_N,10 HistGB,0.4086,0.1007,True
+contact_head_N,11 ExtraTrees,0.3295,0.0392,True
+contact_head_N,10 HistGB,0.2797,0.0612,True

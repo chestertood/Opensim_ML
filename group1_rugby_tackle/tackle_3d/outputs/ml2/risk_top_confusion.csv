@@ -1,0 +1,6 @@
+,pred_brain_rot,pred_head,pred_neck,pred_shoulder,pred_thigh_knee
+true_brain_rot,548,6,57,260,147
+true_head,0,0,0,2,0
+true_neck,1,0,3,1,1
+true_shoulder,172,7,42,483,65
+true_thigh_knee,26,0,7,15,146

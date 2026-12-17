@@ -1,0 +1,6 @@
+model,bal_acc_cv,bal_acc_test,macro_f1_test
+LogReg,0.5157,0.4838,0.3665
+LightGBM,0.4585,0.4193,0.4128
+HistGB,0.4417,0.4169,0.4134
+ExtraTrees,0.4024,0.4036,0.3926
+RandomForest,0.3885,0.3954,0.3995

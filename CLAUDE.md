@@ -44,7 +44,7 @@ Peaks are taken in the first `WINDOW` = 0.3 s (the hit, not the fall). For ML sp
 - Dataset is now **carrier-only** (`CARRIER_ONLY = True`: 1 row per tackle, tackler inputs in `t1_*..t3_*`, `no_contact` flag). Main set: `tackle3d_dataset_3.csv`, 2000 cases, SEED=3.
 - ML pipeline built: `clean_data.py` -> `train_models.py` (12 models), `add_risk_flags.py` (rough injury-reference flags), `train_carrier.py` (early quick test).
   Best R2 (test): total force 0.74, head_g 0.69. Plan and rules: **`group1_rugby_tackle/tackle_3d/NEXT_STEPS.md`** (read it first).
-- Speed (measured, 12-16 workers): ~40-50 s/case median; 500 cases 38 min, 2000 cases 141 min. `N` in the settings box is 2000 right now (don't rerun by accident).
+- Speed (measured, 12-16 workers): ~40-50 s/case median; 500 cases 38 min, 2000 cases 141 min. `N` in the settings box is 10000, SEED=4 right now (don't rerun by accident; ~5.4 h).
 - Windows: `pip install -r requirements.txt` needs `PYTHONUTF8=1` (Thai comment in the file).
 - (old, 2026-12-15) 6-case test passed. Speed then: ~20 s/case with 1 tackler, 70-100 s with 3 (6 cores).
 - 2026-12-16 calibration RUN: current BODY_K 3e6 / BODY_C 0.3 / SPHERE_SCALE 1.0 already match the Seminati 2015 bag IMU
@@ -57,6 +57,7 @@ Peaks are taken in the first `WINDOW` = 0.3 s (the hit, not the fall). For ML sp
   add_risk_flags CAL 2.5 -> 1.0. Trial 150-case results + priority list in NEXT_STEPS.md.
 - 2026-12-17: explain.py (SHAP + direction sweep), BrIC / Nij outputs, tackler head_pos front/beside, calibrate --check-running,
   app.py (Streamlit) + test_app.py. Needs a NEW dataset to use head_pos / BrIC / Nij. Details in NEXT_STEPS.md.
+- 2026-12-17: NEW dataset `tackle3d_dataset_4.csv` (10000 cases, SEED 4, head_pos + BrIC/Nij, 321 min, 0 failed; 59 no-contact rows dropped -> 9941 in `outputs/clean/tackle3d_dataset_4_clean.csv`). Learning-curve verdict said 10k pays off. Pipeline run on it (clean, risk flags, train_models, train_risk, explain, tune_models); results CSV/PNG force-added under `group1_rugby_tackle/tackle_3d/outputs/` (models/*.joblib not pushed, 943 MB: rerun train_models.py). Best test R2: head_g 0.71, total force 0.73, BrIC 0.66, hic15 0.63, thigh_knee 0.67, chest 0.62, Nij 0.57, shoulder 0.49. Neck risk flag only 1% of cases -> hard to classify.
 - Next (not started, ask the user): (head-position setting DONE 2026-12-17)
   (head on the collision line vs beside); chop / smother / behind / spear presets; ground-reaction columns; CSV for muscle_tackle.py;
   check overlap with Cazzola/Silvestros OpenSim tackle work before fixing the research topic.

@@ -1,0 +1,25 @@
+source: outputs/tackle3d_dataset_4.csv
+rows in: 10000, columns in: 76
+[drop] no player-player contact: 59 rows
+[drop] duplicate rows: 0 rows
+[drop] constant columns: ['person', 'role', 'technique', 't1_delay', 'no_contact']
+[drop] height outside [1.65, 1.95]: 0 rows
+[drop] speed outside [1.0, 8.0]: 0 rows
+[drop] lean outside [0.0, 20.0]: 0 rows
+[drop] arms outside [0.0, 60.0]: 0 rows
+[drop] mass outside [55.0, 125.0]: 0 rows
+[drop] non-finite or negative loads: 0 rows
+[check] has_t2 consistent with n_tacklers: OK
+[check] has_t3 consistent with n_tacklers: OK
+[feature] added: has_t2/3, t*_sin/cos, t*_is_<technique>, t*_momentum, carrier_momentum, total_closing_momentum
+[outlier] head_g: 0 rows flagged (0.0%), max value 216.7
+[outlier] hic15: 0 rows flagged (0.0%), max value 1826.3
+[outlier] contact_total_N: 196 rows flagged (2.0%), max value 56268.3
+[outlier] contact_thigh_knee_N: 0 rows flagged (0.0%), max value 38057.0
+[outlier] contact_chest_N: 1565 rows flagged (15.7%), max value 37690.5
+[outlier] contact_shoulder_N: 0 rows flagged (0.0%), max value 23015.7
+[outlier] contact_head_N: MAD = 0 (mostly zeros), skipped
+[outlier] neck_xBW: 93 rows flagged (0.9%), max value 39.3
+[outlier] knee_r_xBW: 170 rows flagged (1.7%), max value 11.3
+[collinearity] 2 feature pairs with |r| > 0.95 (see corr_pairs.csv)
+rows out: 9941, columns out: 102 -> outputs\clean\tackle3d_dataset_4_clean.csv
