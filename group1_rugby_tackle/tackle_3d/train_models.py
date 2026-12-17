@@ -6,6 +6,7 @@ StandardScaler for models that need it, target: log1p for head_g/hic15, standard
 Output: outputs/ml2/metrics_long.csv, r2_test.csv, mae_test.csv, r2_heatmap.png, models/<target>.joblib (best model per target)
 Run:  python train_models.py [clean.csv]      (default: newest outputs/clean/*_clean.csv)
       python train_models.py --check          (2 s self-check of the hurdle model, no dataset needed)
+      python train_models.py --learning-curve [clean.csv]   (R2 vs training-set size -> is it worth running more cases?)
 Model 13 = two-stage hurdle (P(hit) x force-if-hit) for the zero-heavy region forces; trained on raw y (no target scaling).
 Values are NOT calibrated (simulator forces are 2-3x higher than measured): compare models and conditions, not absolute kN.
 """
@@ -50,6 +51,10 @@ TEST_SIZE = 0.2        # แบ่งชุดทดสอบ (1 แถวต่
 CV = 5
 SEED = 0
 HIT_N = 1.0            # N: ต่ำกว่านี้ = ไม่โดนชนที่ส่วนนั้น (ใช้กับ hurdle model)
+LC_SIZES = (30, 60, 100, 200, 400, 800)   # learning curve: ขนาดชุด train ที่ลอง (+ ชุด train เต็มเสมอ)
+LC_MODELS = ["11 ExtraTrees", "10 HistGB"]   # โมเดลที่ใช้ทำ learning curve (เร็ว + ดีที่สุดจากผลเดิม)
+LC_REPEATS = 3         # สุ่มชุดย่อยกี่ครั้งต่อขนาด (ดูความแปรปรวน)
+LC_WORTH = 0.02        # R2 เพิ่มต่อการเพิ่มเคส 2 เท่า มากกว่านี้ = ควรรันเคสเพิ่ม
 # =============================================================
 
 
@@ -92,7 +97,7 @@ def models():
         "09 RandomForest": RandomForestRegressor(400, min_samples_leaf=2, random_state=SEED, n_jobs=-1),
         "10 HistGB": HistGradientBoostingRegressor(max_iter=300, learning_rate=0.05, random_state=SEED),
         "11 ExtraTrees": ExtraTreesRegressor(400, min_samples_leaf=2, random_state=SEED, n_jobs=-1),
-        "12 MLP": sc(MLPRegressor((64, 32), alpha=1e-3, early_stopping=True, max_iter=2000, random_state=SEED)),
+        "12 MLP": sc(MLPRegressor(hidden_layer_sizes=(64, 32), alpha=1e-3, early_stopping=True, max_iter=2000, random_state=SEED)),
         "13 Hurdle(ExtraTrees)": Hurdle(ExtraTreesClassifier(400, min_samples_leaf=2, class_weight="balanced", random_state=SEED, n_jobs=-1),
                                         ExtraTreesRegressor(400, min_samples_leaf=2, random_state=SEED, n_jobs=-1)),
     } | ({} if XGBRegressor is None else {
@@ -115,6 +120,73 @@ def feature_columns(d):
     return cols
 
 
+def make_pipe(name, est, t):
+    """Imputer + model, wrapped in the target transform used for target t (fresh, unfitted copy)."""
+    body = Pipeline([("imp", SimpleImputer(strategy="constant", fill_value=0)), ("est", clone(est))])
+    if name.startswith("13"):   # hurdle needs the raw zeros (a scaled target has no zeros)
+        return body
+    if t in LOG_TARGETS:
+        return TransformedTargetRegressor(body, func=np.log1p, inverse_func=np.expm1)
+    # raw target, standardized (log + expm1 explodes for linear models on targets that are 0 in many cases)
+    return TransformedTargetRegressor(body, transformer=StandardScaler())
+
+
+def learning_curve(src):
+    """R2 on the SAME fixed test set vs number of training cases (random subsets of the train part, LC_REPEATS draws).
+    Decision rule printed per target: R2 gain of the last doubling. > LC_WORTH -> more cases still pay off."""
+    d = pd.read_csv(src)
+    feats = feature_columns(d)
+    X = d[feats]
+    tr, te = train_test_split(np.arange(len(d)), test_size=TEST_SIZE, random_state=SEED)
+    sizes = sorted({n for n in LC_SIZES if n < len(tr)} | {len(tr)})
+    print(f"{src}: test {len(te)} fixed, train sizes {sizes}, models {LC_MODELS}, {LC_REPEATS} draws each")
+    rows = []
+    for t in TARGETS:
+        y = d[t].to_numpy()
+        for name in LC_MODELS:
+            for n in sizes:
+                for k in range(1 if n == len(tr) else LC_REPEATS):   # the full train set has only one "draw"
+                    sub = np.random.default_rng(k).choice(tr, n, replace=False)
+                    p = make_pipe(name, models()[name], t).fit(X.iloc[sub], y[sub]).predict(X.iloc[te])
+                    rows.append(dict(target=t, model=name, n_train=n, draw=k, r2_test=r2_score(y[te], p)))
+        print(f"  {t} done", flush=True)
+    r = pd.DataFrame(rows)
+    out = os.path.join("outputs", "ml2")
+    os.makedirs(out, exist_ok=True)
+    r.round(4).to_csv(os.path.join(out, "learning_curve.csv"), index=False)
+    g = r.groupby(["target", "model", "n_train"])["r2_test"].agg(["mean", "std"]).reset_index()
+
+    fig, axes = plt.subplots(2, (len(TARGETS) + 1) // 2, figsize=(4 * ((len(TARGETS) + 1) // 2), 7), sharex=True)
+    colors = ["#2a6fdb", "#e0782c", "#3a9c5b", "#8e5bd0"]   # fixed order per model
+    verdict = []
+    for ax, t in zip(axes.ravel(), TARGETS):
+        for c, name in zip(colors, LC_MODELS):
+            q = g[(g.target == t) & (g.model == name)]
+            ax.errorbar(q.n_train, q["mean"], yerr=q["std"].fillna(0), color=c, lw=2, marker="o", ms=6, capsize=3, label=name)
+            if len(q) >= 2:
+                m, ns = q["mean"].to_numpy(), q.n_train.to_numpy()
+                i = max(np.flatnonzero(ns <= ns[-1] / 2), default=len(ns) - 2)   # a full doubling back (a tiny last step amplifies noise)
+                gain = (m[-1] - m[i]) / np.log2(ns[-1] / ns[i])   # R2 gain per doubling of cases
+                verdict.append(dict(target=t, model=name, r2_full=m[-1], gain_per_doubling=gain, more_cases_worth=gain > LC_WORTH))
+        ax.set_xscale("log", base=2)
+        ax.set_title(t, fontsize=10)
+        ax.grid(alpha=0.25)
+        ax.set_ylabel("R² (test)")
+    for ax in axes.ravel()[len(TARGETS):]:
+        ax.axis("off")
+    axes.ravel()[0].legend(fontsize=8)
+    for ax in axes[-1]:
+        ax.set_xlabel("training cases (log2)")
+    fig.suptitle("Learning curve: same test set, mean ± SD over random training subsets")
+    fig.tight_layout()
+    fig.savefig(os.path.join(out, "learning_curve.png"), dpi=110)
+    v = pd.DataFrame(verdict)
+    v.round(4).to_csv(os.path.join(out, "learning_curve_verdict.csv"), index=False)
+    print(f"\nR2 gain per doubling of cases (last step). > {LC_WORTH} = more cases still worth it:")
+    print(v.round(3).to_string(index=False))
+    print("saved ->", out)
+
+
 def main():
     files = sorted(glob.glob(os.path.join("outputs", "clean", "*_clean.csv")))
     src = sys.argv[1] if len(sys.argv) > 1 else files[-1]
@@ -130,13 +202,7 @@ def main():
     for t in TARGETS:
         y = d[t].to_numpy()
         for name, est in models().items():
-            body = lambda: Pipeline([("imp", SimpleImputer(strategy="constant", fill_value=0)), ("est", clone(est))])
-            if name.startswith("13"):   # hurdle needs the raw zeros (a scaled target has no zeros)
-                pipe = body
-            elif t in LOG_TARGETS:
-                pipe = lambda: TransformedTargetRegressor(body(), func=np.log1p, inverse_func=np.expm1)
-            else:   # raw target, standardized (log + expm1 explodes for linear models on targets that are 0 in many cases)
-                pipe = lambda: TransformedTargetRegressor(body(), transformer=StandardScaler())
+            pipe = lambda: make_pipe(name, est, t)   # noqa: E731
             cv = cross_val_predict(pipe(), X.iloc[tr], y[tr], cv=KFold(CV, shuffle=True, random_state=SEED))
             m = pipe().fit(X.iloc[tr], y[tr])
             p = m.predict(X.iloc[te])
@@ -190,4 +256,10 @@ def _check_hurdle():
 
 
 if __name__ == "__main__":
-    _check_hurdle() if sys.argv[1:2] == ["--check"] else main()
+    if sys.argv[1:2] == ["--check"]:
+        _check_hurdle()
+    elif sys.argv[1:2] == ["--learning-curve"]:
+        files = sorted(glob.glob(os.path.join("outputs", "clean", "*_clean.csv")))
+        learning_curve(sys.argv[2] if len(sys.argv) > 2 else files[-1])
+    else:
+        main()

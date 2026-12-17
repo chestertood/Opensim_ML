@@ -1,8 +1,8 @@
 """Add rough, RELATIVE risk flags to a tackle3d dataset CSV (no new simulation needed).
 
 risk_<region> = peak load of the carrier / (reference tolerance * CAL).  >= 1 means "load above the reference value".
-This is a ranking aid, NOT an injury prediction: references come from car-crash / cadaver studies, and the
-simulator forces are not calibrated (sim 7-15 kN vs measured 1.6-5.3 kN in shoulder tackles), hence CAL.
+This is a ranking aid, NOT an injury prediction: references come from car-crash / cadaver studies.
+Contact forces are calibrated against one benchmark (calibrate.py: 50 kg bag, Seminati 2015, IMU 8.8 g = 4.3 kN), so CAL = 1.
 Run:  python add_risk_flags.py [dataset.csv]      (default: newest outputs/tackle3d_dataset_*.csv)
 Writes <name>_risk.csv (+ <name>_risk.xlsx if openpyxl is installed). The input file is never changed.
 """
@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 # ========================= ปรับตรงนี้ =========================
-CAL = 2.5              # ตัวปรับแก้: แรงจำลองสูงกว่าจริงราว 2-3 เท่า (เดา ยังไม่ได้ calibrate) ตั้ง 1 = ไม่ปรับแก้
+CAL = 1.0              # ตัวปรับแก้แรง: 1 = ไม่ปรับ (calibrate.py 2026-12-16 ยืนยันแรงตรงกับ bag IMU). เดิม 2.5 = เดาก่อน calibrate
 CAL_HEAD = 1.0         # ตัวปรับแก้ของ HIC15 (ยังไม่มีข้อมูล เลยไม่ปรับ)
 # region: (คอลัมน์, ค่าอ้างอิง, ชนิดการบาดเจ็บที่เกณฑ์นั้นอ้างถึง, ใช้ CAL ไหม)
 REGIONS = {

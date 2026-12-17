@@ -23,11 +23,35 @@ then rank which body region is most at risk. All simulator forces are NOT calibr
   -> `outputs/ml2/tuned.csv`; replaces `models/<target>.joblib` only if CV improves. Run `train_models.py` first (it reads `metrics_long.csv` for the "gain" column).
 - Step 3: models **14 XGBoost**, **15 LightGBM** in `train_models.py` (+ search spaces in `tune_models.py`); optional import, skipped if not
   installed. Added to `requirements.txt` (xgboost 3.4.1, lightgbm 4.7.0): run `pip install -r requirements.txt` again. Self-check passes.
+- Step 4: `train_risk.py` = (A) per-region risk flag (ratio >= 1) with class weights, threshold picked on out-of-fold TRAIN
+  predictions, reported precision / recall / F1 / PR-AUC vs base rate; (B) top region (argmax ratio, 3 classes), balanced accuracy +
+  confusion matrix. Labels computed from the clean CSV with add_risk_flags.REGIONS. `--check` passes. -> outputs/ml2/risk_*.csv
+  **add_risk_flags.py CAL 2.5 -> 1.0** (forces are calibrated now): many more cases will be flagged than the old 6 %; rerun it.
 - Step 5 (force part): `calibrate.py` = contact calibration vs Seminati et al. 2015 ISBS (50 kg bag at 4.06 m/s into a standing tackler,
   1.96 +- 0.26 kN). Sweeps BODY_K x BODY_C x SPHERE_SCALE (new knob in tackle_3d.py). After it: new BODY_* values -> new dataset with a new SEED,
   then rerun clean_data / train_models / tune_models. `calibrate.py --validate <csv>` compares head g with mouthguard data (verify Field 2023 numbers).
 - **Calibration run (60 runs, <1 min): the current constants are already calibrated** (fit to bag IMU 8.8 g; see calibrate.py FIT_ON).
   dataset_3 stays valid: NO dataset rebuild. Run order now: `calibrate.py --validate outputs/tackle3d_dataset_3.csv` -> `train_models.py` -> `tune_models.py`.
+
+- 2026-12-16 late: **learning curve** `python train_models.py --learning-curve [clean.csv]` -> `outputs/ml2/learning_curve.png/.csv`,
+  `learning_curve_verdict.csv` (R2 gain per doubling of cases; > 0.02 = more cases still pay off). **Run it on dataset_3 (2000)** to decide on 10k.
+- Fix: `MLPRegressor(hidden_layer_sizes=...)` by keyword (sklearn 1.10 made `loss` the first positional arg -> crash).
+- Trial run on the first PC (150 cases, SEED 10, file `tackle3d_dataset_trial150.csv`, not in git): 0 failures, 45 s/case on 7 workers.
+  - head g vs mouthguards (>= 10 g rows): sim median 25.2 g vs 21.5 g; carrier median 20.6 vs 22.9 g. Promising, confirm on 2000.
+  - R2 test (30-case test set, noisy): head_g 0.67 (Hurdle), hic15 0.74 (LightGBM), total 0.69 (HistGB), shoulder 0.62 (XGBoost).
+  - Risk (CAL 1.0): shoulder 23 % flagged (F1 0.67), thigh/knee 9 %, head 0 % (HIC never > 700 -> head drops out of the risk model).
+    Odd: tackler technique "shoulder" gave 0 % carrier-shoulder flags (check where the tackler's shoulder lands).
+  - Learning curve still rising on almost every target at 120 train cases.
+
+## Priority to raise the project's value (agreed list, 2026-12-17)
+1. Read Cazzola / Silvestros OpenSim tackle papers (overlap?) and fix ONE research question tied to practice
+   (e.g. tackle direction x number of tacklers vs carrier risk; link to World Rugby lowering the tackle height).
+2. SHAP / partial dependence on dataset_3: which inputs drive each load (no new sims needed).
+3. Concussion-relevant head criteria: head rotational acceleration (`head_rad_s2` already in CSV), BrIC; HIC alone flags nothing.
+4. Head position setting (head beside vs in front of the carrier); real injury rate 69.4 vs 2.7 per 1000 tackles = strong realism check.
+5. Neck moment / Nij output (needs model change = new dataset); investigate case 1567 neck 42.6 BW.
+6. More validation: running tackle into a bag (4-5 kN, later Seminati work), fall direction vs video, head g distribution on 2000+.
+7. Streamlit demo app (type tackle -> predicted load / risk).
 
 ## Planned (in this order)
 1. **Two-stage (hurdle) model** for zero-heavy targets (shoulder 35% zero, head force 59%, shank 71%): classify hit / no-hit, then regress the hit cases.

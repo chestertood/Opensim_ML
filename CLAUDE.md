@@ -53,6 +53,8 @@ Peaks are taken in the first `WINDOW` = 0.3 s (the hit, not the fall). For ML sp
 - 2026-12-16 (this machine): `calibrate.py` written, `SPHERE_SCALE` knob + `set_pose()` added to tackle_3d.py (behaviour unchanged at
   SPHERE_SCALE = 1). Next: run the sweep, paste best BODY_K/BODY_C/SPHERE_SCALE into tackle_3d.py, rerun the dataset with a new SEED
   (`tackle3d_dataset_3.csv` was made with the uncalibrated BODY_K = 3e6: not comparable), then `--validate`.
+- 2026-12-16/17: steps 1-4 of NEXT_STEPS coded (hurdle, tuning, XGBoost/LightGBM, train_risk.py), learning curve added,
+  add_risk_flags CAL 2.5 -> 1.0. Trial 150-case results + priority list in NEXT_STEPS.md.
 - Next (not started, ask the user): head-position setting
   (head on the collision line vs beside); chop / smother / behind / spear presets; ground-reaction columns; CSV for muscle_tackle.py;
   check overlap with Cazzola/Silvestros OpenSim tackle work before fixing the research topic.
