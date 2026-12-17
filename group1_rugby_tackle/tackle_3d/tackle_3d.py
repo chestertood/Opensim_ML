@@ -132,6 +132,14 @@ TECHNIQUES = {
 }
 
 
+# Head position of the tackler (World Rugby coaching: "cheek to cheek", head beside the carrier). Default "front" = the
+# behaviour of every dataset before 2026-12-17 (body centre aimed at the carrier: a leaning tackler leads with the head).
+# Real-match injury rate: head in front of the carrier 69.4 vs head beside 2.7 per 1000 tackles (PubMed 29162618).
+# ponytail: "beside" always puts the head to the tackler's LEFT (right shoulder leads); the mirror side is not modelled.
+HEAD_POS = ("front", "beside")
+HEAD_CLEAR = 0.35     # m sideways from the carrier's chest line to the tackler's head centre: trunk half-width 0.22 + head 0.10 + 0.03
+
+
 def posture(p):
     """Rest/start joint angles (deg, rotation about the person's own z) + lift/vy, from p["technique"] or lean/arms."""
     t = TECHNIQUES.get(p.get("technique"))
@@ -222,7 +230,7 @@ def build(carrier=CARRIER, tacklers=TACKLERS):
         extra = p.get("delay", 0.0) * p["closing_speed"]
         placed = [m for m, *_ in people[1:people.index((n, role, p, heading))]]
         for _ in range(30):   # tacklers from nearly the same side would start inside each other: push this one back
-            place(model, state, n, u, extra)
+            place(model, state, n, u, extra, beside=p.get("head_pos", "front") == "beside")
             model.realizePosition(state)
             clear = min((np.linalg.norm(centre(model, state, f"{n}_{a}") - centre(model, state, f"{m}_{b}"))
                          - radius(model, f"{n}_{a}") - radius(model, f"{m}_{b}")
@@ -245,15 +253,25 @@ def radius(model, geom):
     return osim.ContactSphere.safeDownCast(model.getContactGeometrySet().get(geom)).getRadius()
 
 
-def place(model, state, n, u, extra):
+def place(model, state, n, u, extra, beside=False):
     """Put tackler n on the line from the carrier along unit vector u so the closest sphere pair is GAP apart
-    (+ `extra` m further out, so a delayed tackler arrives later)."""
+    (+ `extra` m further out, so a delayed tackler arrives later).
+    beside = False: the tackler's body centre travels at the carrier's centre (head in line = "front").
+    beside = True : slid sideways until his head travels HEAD_CLEAR m to his LEFT of the carrier's chest line, so the
+                    head passes beside the carrier and the right shoulder / chest makes the contact."""
     cs = model.getCoordinateSet()
     tx, tz = cs.get(f"{n}_base_tx"), cs.get(f"{n}_base_tz")
     tx.setValue(state, TACKLE_X + 3 * u[0], False)
     tz.setValue(state, TACKLE_Z + 3 * u[2], False)
     for _ in range(20):   # move along u until the clearance is GAP (closest pair changes as it moves: iterate)
         model.realizePosition(state)
+        if beside:        # sideways = horizontal, perpendicular to u
+            perp = lambda v: (lambda w: w - (w @ u) * u)(np.array([v[0], 0.0, v[2]]))   # noqa: E731
+            left = perp(centre(model, state, f"{n}_shoulder_l") - centre(model, state, f"{n}_shoulder_r"))
+            shift = HEAD_CLEAR * left / np.linalg.norm(left) - perp(centre(model, state, f"{n}_head") - centre(model, state, "c_chest"))
+            tx.setValue(state, tx.getValue(state) + shift[0], False)
+            tz.setValue(state, tz.getValue(state) + shift[2], False)
+            model.realizePosition(state)
         clear = min(np.linalg.norm(centre(model, state, f"{n}_{a}") - centre(model, state, f"c_{b}"))
                     - radius(model, f"{n}_{a}") - radius(model, f"c_{b}") for a in BODY_SPHERES for b in BODY_SPHERES)
         step = clear - GAP - extra
@@ -266,6 +284,15 @@ def place(model, state, n, u, extra):
 REGIONS = {"head": ("head",), "shoulder": ("shoulder_r", "shoulder_l"), "chest": ("chest", "chest_r", "chest_l"),
            "belly_pelvis": ("belly", "pelvis_r", "pelvis_l"), "arm": ("uarm_r", "uarm_l", "hand_r", "hand_l"),
            "thigh_knee": ("thigh_r", "thigh_l", "knee_r", "knee_l"), "shank": ("shank_r", "shank_l")}
+# Head / neck injury criteria (added 2026-12-17; older datasets don't have these columns).
+# BrIC (Takhounts et al. 2013, Stapp Car Crash J 57): sqrt(sum (w_i / w_iC)^2), w_i = peak |angular velocity| about the
+# head's anatomical axes; critical values (CSDM-based) x = front-back 66.25, y = left-right 56.45, z = vertical 42.87 rad/s.
+# Nij (FMVSS 208, Hybrid III 50th male intercepts): |Fz| / Fzc + |My| / Myc; tension 6806 N, compression 6160 N,
+# flexion 310 Nm, extension 135 Nm. 1.0 = the regulation limit.
+# ponytail: the rag-doll neck is one ball joint + spring (no cervical spine); My = the neck spring's flexion/extension
+# moment, Fz = joint reaction along the head's long axis. Read them as relative neck load, not a dummy measurement.
+BRIC_C = {"x": 66.25, "y": 56.45, "z": 42.87}
+NIJ_C = {"tension": 6806.0, "compression": 6160.0, "flexion": 310.0, "extension": 135.0}
 JOINTS = ("neck", "shoulder_r", "shoulder_l", "elbow_r", "elbow_l", "hip_r", "hip_l", "knee_r", "knee_l", "ankle_r", "ankle_l")
 
 
@@ -288,7 +315,11 @@ def run(save=True, carrier=CARRIER, tacklers=TACKLERS, tag=""):
             (a, ga), (b, gb) = [x.split("_", 1) for x in f.getName()[5:].split("__")]
             pair_forces.append((f, a, ga, b, gb))
     joints = {n: {j: model.getJointSet().get(f"{n}_{j}") for j in JOINTS} for n in names}
+    ground = model.getGround()
+    cs = model.getCoordinateSet()
+    neck_spring = {n: (osim.SpringGeneralizedForce.safeDownCast(fs.get(f"{n}_neck_rz_spring")), cs.get(f"{n}_neck_rz")) for n in names}
     res = {"t": [], "head_g": {n: [] for n in names}, "head_rad": {n: [] for n in names},
+           "head_w": {n: [] for n in names}, "neck_Fz": {n: [] for n in names}, "neck_My": {n: [] for n in names},
            "contact": {n: {g: [] for g in BODY_SPHERES} for n in names}, "joint": {n: {j: [] for j in JOINTS} for n in names}}
     for t in np.arange(0, DURATION + DT / 2, DT):
         if t > 0:
@@ -298,6 +329,15 @@ def run(save=True, carrier=CARRIER, tacklers=TACKLERS, tag=""):
             a, w = b.getLinearAccelerationInGround(state), b.getAngularAccelerationInGround(state)
             res["head_g"][n].append(np.linalg.norm([a.get(i) for i in range(3)]) / 9.81)
             res["head_rad"][n].append(np.linalg.norm([w.get(i) for i in range(3)]))
+            # angular velocity in the head frame (x forward, y up, z right) -> anatomical axes for BrIC
+            om = ground.expressVectorInAnotherFrame(state, b.getAngularVelocityInGround(state), b)
+            res["head_w"][n].append([om.get(0), om.get(2), om.get(1)])   # BrIC x = front-back, y = left-right, z = vertical
+            F = ground.expressVectorInAnotherFrame(state, joints[n]["neck"].calcReactionOnChildExpressedInGround(state).get(1), b)
+            res["neck_Fz"][n].append(F.get(1))   # force from the trunk on the head along its long axis: + = compression
+            spr, q = neck_spring[n]
+            # spring moment on the head about the trunk's lateral axis. Head pitched forward (flexed) -> q below rest ->
+            # moment > 0 resists it: + = flexion load, - = extension load
+            res["neck_My"][n].append(-spr.getStiffness() * (q.getValue(state) - spr.getRestLength()) - spr.getViscosity() * q.getSpeedValue(state))
         for n in names:
             for g in BODY_SPHERES:
                 res["contact"][n][g].append(0.0)
@@ -328,7 +368,7 @@ def summary(people, res, window=0.3):
     for n, role, p, heading in people:
         others = [q for m, r, q, _ in people if m != n]
         bw = p["mass"] * 9.81
-        row = dict(person=n, role=role, technique=p.get("technique") or "free", angle=p.get("angle", 0.0), contact_angle=p.get("contact_angle", np.nan),
+        row = dict(person=n, role=role, technique=p.get("technique") or "free", head_pos=p.get("head_pos", "front"), angle=p.get("angle", 0.0), contact_angle=p.get("contact_angle", np.nan),
                    closing_speed=p.get("closing_speed", np.nan), height=p["H"], mass=p["mass"], speed=p["speed"],
                    lean=TECHNIQUES.get(p.get("technique"), p).get("lean", np.nan), arms=TECHNIQUES.get(p.get("technique"), p).get("arms", np.nan), delay=p.get("delay", 0.0), n_tacklers=len(people) - 1,
                    opp_mass=sum(q["mass"] for q in others), opp_speed_max=max(q["speed"] for q in others),
@@ -340,8 +380,32 @@ def summary(people, res, window=0.3):
             row[f"contact_{reg}_N"] = sum(res["contact"][n][g] for g in gs)[hit].max()
         for j in JOINTS:
             row[f"{j}_xBW"] = res["joint"][n][j][hit].max() / bw
+        row.update(head_criteria(res["head_w"][n][hit], res["neck_Fz"][n][hit], res["neck_My"][n][hit]))
         rows.append(row)
     return rows
+
+
+def head_criteria(w, Fz, My):
+    """w: (n, 3) head angular velocity on BrIC axes (rad/s); Fz: neck axial force (+ compression, N); My: neck
+    flexion(+)/extension(-) moment (Nm). Returns peak values, BrIC and Nij (max over time of the matching quadrant)."""
+    w, Fz, My = np.asarray(w, float).reshape(-1, 3), np.asarray(Fz, float), np.asarray(My, float)
+    peak = np.abs(w).max(axis=0)
+    bric = float(np.sqrt(sum((peak[i] / BRIC_C[k]) ** 2 for i, k in enumerate("xyz"))))
+    nij = np.abs(Fz) / np.where(Fz >= 0, NIJ_C["compression"], NIJ_C["tension"]) + \
+        np.abs(My) / np.where(My >= 0, NIJ_C["flexion"], NIJ_C["extension"])
+    return dict(head_w_peak=float(np.linalg.norm(w, axis=1).max()), bric=bric, neck_nij=float(nij.max()),
+                neck_tension_N=float(max(0.0, -Fz.min())), neck_compression_N=float(max(0.0, Fz.max())),
+                neck_flexion_Nm=float(max(0.0, My.max())), neck_extension_Nm=float(max(0.0, -My.min())))
+
+
+def _check_head_criteria():
+    """Hand-made cases: one axis at its critical value -> BrIC 1; tension / extension at the intercept -> Nij 1."""
+    assert np.isclose(head_criteria([[66.25, 0, 0]], [0.0], [0.0])["bric"], 1.0)
+    assert np.isclose(head_criteria([[0, 0, 42.87]], [0.0], [0.0])["bric"], 1.0)
+    assert np.isclose(head_criteria([[0, 0, 0]], [-6806.0], [0.0])["neck_nij"], 1.0)
+    r = head_criteria([[0, 0, 0], [0, 0, 0]], [3080.0, 0.0], [0.0, -67.5])   # half compression, then half extension
+    assert np.isclose(r["neck_nij"], 0.5) and r["neck_extension_Nm"] == 67.5 and r["neck_compression_N"] == 3080.0
+    print("head/neck criteria self-check ok")
 
 
 def plot_loads(people, res, path, window=0.3):
@@ -503,4 +567,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    _check_head_criteria() if sys.argv[1:2] == ["--check"] else main()

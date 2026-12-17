@@ -16,11 +16,14 @@ import pandas as pd
 # ========================= ปรับตรงนี้ =========================
 CAL = 1.0              # ตัวปรับแก้แรง: 1 = ไม่ปรับ (calibrate.py 2026-12-16 ยืนยันแรงตรงกับ bag IMU). เดิม 2.5 = เดาก่อน calibrate
 CAL_HEAD = 1.0         # ตัวปรับแก้ของ HIC15 (ยังไม่มีข้อมูล เลยไม่ปรับ)
+BRIC_LIMIT = 0.5       # BrIC ที่ถือว่าเสี่ยง (ตั้งเอง: 1.0 = ~50% AIS4+ ตาม Takhounts 2013 ซึ่งรุนแรงกว่า concussion มาก; ตรวจเปเปอร์ก่อนอ้าง)
 # region: (คอลัมน์, ค่าอ้างอิง, ชนิดการบาดเจ็บที่เกณฑ์นั้นอ้างถึง, ใช้ CAL ไหม)
 REGIONS = {
     "thigh_knee": ("contact_thigh_knee_N", 7590.0, "femur fracture / knee-thigh-hip injury", CAL),   # femur เฉลี่ย 7.59 kN, FMVSS 208 = 10 kN
     "shoulder":   ("contact_shoulder_N",   2916.0, "clavicle fracture / AC separation",       CAL),   # Marth 2002, 1 จุดข้อมูล (มั่นใจต่ำ)
     "head":       ("hic15",                 700.0, "head injury proxy (concussion risk, not validated)", CAL_HEAD),   # HIC15 700 = เกณฑ์รถยนต์
+    "brain_rot":  ("bric",                  BRIC_LIMIT, "rotational brain injury (BrIC, concussion-relevant)", 1.0),
+    "neck":       ("neck_nij",              1.0,    "neck injury (Nij, FMVSS 208 limit 1.0)",        1.0),
 }
 # ไม่มีเกณฑ์แรงที่ใช้ได้: อก (ต้องการระยะยุบ), คอ (ต้องการ Nij/โมเมนต์) จึงไม่ถูกประเมิน
 # =============================================================
@@ -31,8 +34,12 @@ def main():
     d = pd.read_csv(src)
     d = d[d["error"].isna()] if "error" in d else d
     d["no_contact"] = d["contact_total_N"] <= 0   # no player-player contact in the window: drop before ML
-    names = list(REGIONS)
-    for r, (col, ref, _, cal) in REGIONS.items():
+    names = [r for r, (col, *_) in REGIONS.items() if col in d]   # bric / neck_nij only in datasets from 2026-12-17 on
+    skipped = [r for r in REGIONS if r not in names]
+    if skipped:
+        print(f"no column for {skipped}: dataset made before these outputs existed, skipped")
+    for r in names:
+        col, ref, _, cal = REGIONS[r]
         d[f"risk_{r}"] = (d[col] / (ref * cal)).round(3)
     ratios = d[[f"risk_{r}" for r in names]]
     d["risk_top_region"] = np.where(ratios.max(axis=1) >= 1, ratios.idxmax(axis=1).str.replace("risk_", "", regex=False), "")

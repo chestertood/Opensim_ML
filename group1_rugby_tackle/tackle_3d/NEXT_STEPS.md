@@ -53,6 +53,33 @@ then rank which body region is most at risk. All simulator forces are NOT calibr
 6. More validation: running tackle into a bag (4-5 kN, later Seminati work), fall direction vs video, head g distribution on 2000+.
 7. Streamlit demo app (type tackle -> predicted load / risk).
 
+## Done 2026-12-17 on the first PC (priority items 2-7, code + short tests only)
+- **explain.py** (item 2): SHAP grouped importance (groups x targets heatmap), top-10 features, attack-direction polar sweep
+  per technique (real speeds + closing speed FIXED = pure side effect). `--check` passes. Trial-150 result: closing speed /
+  momentum 36-62 % of |SHAP|, technique 13-34 %, angle mostly through closing speed (worst = head-on).
+- **Head / neck criteria** (item 3): tackle_3d.py now records head angular velocity (head frame) and neck axial force + flexion
+  moment -> new columns `head_w_peak, bric, neck_nij, neck_tension_N, neck_compression_N, neck_flexion_Nm, neck_extension_Nm`
+  (BrIC Takhounts 2013 critical values; Nij FMVSS 208 Hybrid III intercepts; rag-doll neck = relative load).
+  `python tackle_3d.py --check` = criteria self-check. add_risk_flags: regions `brain_rot` (BrIC >= BRIC_LIMIT 0.5, self-set:
+  CHECK the paper) and `neck` (Nij >= 1); skipped automatically for older datasets. bric / neck_nij join TARGETS if present.
+  feature_columns excludes head_* / neck_* / bric (no leakage).
+- **Head position** (item 4): tackler `head_pos` = "front" (old default: body centre aimed at the carrier, head leads) or
+  "beside" (head HEAD_CLEAR 0.35 m to the tackler's left of the carrier's chest line, right shoulder leads). Dataset draws
+  it per tackler (`HEAD_POS`), clean_data adds `t*_head_beside`. Head-on test (85 kg tackler 5 m/s, carrier 3 m/s):
+  tackler Nij front -> beside: shoulder technique 1.18 -> 0.15, dive 2.10 -> 0.25; BrIC 0.78 -> 0.29, 0.88 -> 0.50;
+  tackler head contact 6.6-6.8 kN -> 0-0.5 kN. Same direction as real injury rates (69.4 vs 2.7 / 1000 tackles).
+  This also explains the old "shoulder technique -> 0 % carrier shoulder flags": with head in front the head hits first.
+- **Running check** (item 6): `calibrate.py --check-running` (45 kg bag at rest, tackler runs in, calibrated constants):
+  2/3/4/5/6 m/s -> 1.9/3.1/4.5/5.9/7.5 kN; 4-5 m/s matches the later Seminati 4-5 kN (5.3 +- 1.0). Set RUN_REF_SPEED once the
+  paper's approach speed is read.
+- **app.py** (item 7): Streamlit demo (carrier + 1-3 tacklers, technique, head position, direction -> predicted loads,
+  risk table, direction sweep). `streamlit run app.py`; `python test_app.py` = headless AppTest (passes on trial models).
+- Fix: train_models.py runs through `import train_models` so the pickled Hurdle class loads elsewhere (was __main__.Hurdle).
+- requirements.txt: + shap 0.54.1, streamlit 1.66.1.
+- **A new dataset is needed** for head position + BrIC/Nij (dataset_3 and trial150 are all head "front", no bric/nij columns).
+  Suggested: N 2000-10000 (decide with the learning curve on dataset_3), new SEED, then clean -> risk flags -> train_models
+  -> train_risk -> explain -> tune_models.
+
 ## Planned (in this order)
 1. **Two-stage (hurdle) model** for zero-heavy targets (shoulder 35% zero, head force 59%, shank 71%): classify hit / no-hit, then regress the hit cases.
 2. **Hyperparameter tuning** of the top models (ExtraTrees, HistGB, RandomForest, MLP): `RandomizedSearchCV` inside the same CV, no test-set peeking.

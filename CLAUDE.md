@@ -55,7 +55,9 @@ Peaks are taken in the first `WINDOW` = 0.3 s (the hit, not the fall). For ML sp
   (`tackle3d_dataset_3.csv` was made with the uncalibrated BODY_K = 3e6: not comparable), then `--validate`.
 - 2026-12-16/17: steps 1-4 of NEXT_STEPS coded (hurdle, tuning, XGBoost/LightGBM, train_risk.py), learning curve added,
   add_risk_flags CAL 2.5 -> 1.0. Trial 150-case results + priority list in NEXT_STEPS.md.
-- Next (not started, ask the user): head-position setting
+- 2026-12-17: explain.py (SHAP + direction sweep), BrIC / Nij outputs, tackler head_pos front/beside, calibrate --check-running,
+  app.py (Streamlit) + test_app.py. Needs a NEW dataset to use head_pos / BrIC / Nij. Details in NEXT_STEPS.md.
+- Next (not started, ask the user): (head-position setting DONE 2026-12-17)
   (head on the collision line vs beside); chop / smother / behind / spear presets; ground-reaction columns; CSV for muscle_tackle.py;
   check overlap with Cazzola/Silvestros OpenSim tackle work before fixing the research topic.
 - Older 2D model: `group1_rugby_tackle/tackle_2person/` (see AI_CONTEXT.md there).

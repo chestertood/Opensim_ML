@@ -25,6 +25,7 @@ Score = force error in SDs + penalty for sphere overlap beyond MAX_PEN (overlap 
 Run:   python calibrate.py                 -> sweep GRID, outputs/calibration.csv, best values printed
        python calibrate.py --one K C S     -> one run, prints force / accel / duration / overlap
        python calibrate.py --validate outputs/tackle3d_dataset_<k>.csv   -> head g of a dataset vs mouthguard data
+       python calibrate.py --check-running    -> 2nd check, not fitted: tackler runs into a 45 kg bag (target ~4-5 kN)
 Then copy the best BODY_K / BODY_C / SPHERE_SCALE into tackle_3d.py and rebuild the dataset (old CSVs are not comparable).
 """
 import itertools
@@ -54,6 +55,9 @@ TACKLER = dict(H=1.80, mass=85.0, speed=0.0, technique="shoulder")   # standing 
 BAG_MASS, BAG_SPEED = 50.0, 4.06           # Seminati 2015
 BAG_R, BAG_LEN = 0.18, 1.2                 # m: radius / length. ponytail: typical punch bag, not given in the paper
 TARGET = {"force": (1960.0, 260.0), "accel": (8.80 * 9.81 * BAG_MASS, 0.60 * 9.81 * BAG_MASS)}   # N, mean / SD
+RUN_BAG_MASS = 45.0                        # kg, later Seminati tackle-simulator bag
+RUN_SPEEDS = (2.0, 3.0, 4.0, 5.0, 6.0)     # m/s tackler approach speeds swept by --check-running
+RUN_REF_SPEED = None                       # m/s: approach speed reported in that paper (not read yet: fill in)
 HEAD_G_REF = {"carrier": 22.9, "tackler": 20.6, "all": 21.5}   # median g, CHECK (see docstring)
 DURATION, DT = 0.15, 0.0005                # s: the hit only; fine sampling (contact lasts tens of ms)
 BAG_SPHERES = 5
@@ -77,10 +81,10 @@ def aim(p):
     return sh[1], z
 
 
-def bag_model(K, C, S):
+def bag_model(K, C, S, bag_mass=BAG_MASS, bag_speed=BAG_SPEED, run_speed=0.0):
     """Tackler + bag on a slider. Returns model, state, list of bag-tackler forces."""
     T.BODY_K, T.BODY_C, T.SPHERE_SCALE = K, C, S
-    p = dict(TACKLER)
+    p = dict(TACKLER, speed=run_speed)   # run_speed > 0: the tackler runs into a bag at rest (--check-running)
     y, z = aim(p)
     model = osim.Model()
     model.setGravity(osim.Vec3(0, -9.81, 0))
@@ -88,8 +92,8 @@ def bag_model(K, C, S):
     T.add_person(model, "t", p["H"], p["mass"], osim.Vec3(0.2, 0.4, 0.9))
     T.add_joint_forces(model, "t", p["mass"], T.posture(p))
 
-    bag = osim.Body("bag", BAG_MASS, osim.Vec3(0), osim.Inertia(BAG_MASS * (3 * BAG_R**2 + BAG_LEN**2) / 12,
-                                                                 BAG_MASS * BAG_R**2 / 2, BAG_MASS * (3 * BAG_R**2 + BAG_LEN**2) / 12))
+    bag = osim.Body("bag", bag_mass, osim.Vec3(0), osim.Inertia(bag_mass * (3 * BAG_R**2 + BAG_LEN**2) / 12,
+                                                                 bag_mass * BAG_R**2 / 2, bag_mass * (3 * BAG_R**2 + BAG_LEN**2) / 12))
     model.addBody(bag)
     j = osim.SliderJoint("bag_slide", model.getGround(), osim.Vec3(0, y, z), osim.Vec3(0), bag, osim.Vec3(0), osim.Vec3(0))
     j.upd_coordinates(0).setName("bag_x")
@@ -121,7 +125,7 @@ def bag_model(K, C, S):
         if abs(clear - T.GAP) < 1e-4:
             break
         x.setValue(state, x.getValue(state) - (clear - T.GAP), False)
-    x.setSpeedValue(state, -BAG_SPEED)
+    x.setSpeedValue(state, -bag_speed)
     model.realizePosition(state)
     return model, state, [f for f, *_ in hits], pairs
 
@@ -131,12 +135,14 @@ def gap(model, state, a, b):
     return np.linalg.norm(T.centre(model, state, a) - T.centre(model, state, b)) - T.radius(model, a) - T.radius(model, b)
 
 
-def one(KCS):
-    """Run the benchmark once. Returns dict of peak bag force, bag accel, contact time, max overlap."""
+def one(KCS, **bag):
+    """Run the benchmark once. Returns dict of peak bag force, bag accel, contact time, max overlap.
+    **bag goes to bag_model (bag_mass, bag_speed, run_speed) for the running check."""
     K, C, S = KCS
     t0 = time.time()
     try:
-        model, state, forces, pairs = bag_model(K, C, S)
+        model, state, forces, pairs = bag_model(K, C, S, **bag)
+        bag_mass = bag.get("bag_mass", BAG_MASS)
         m = osim.Manager(model)
         m.setIntegratorAccuracy(T.ACCURACY)
         m.setIntegratorMaximumStepSize(2e-4)
@@ -157,7 +163,7 @@ def one(KCS):
             pen = max(pen, -min(gap(model, state, a, b) for a, b in pairs))
         F, A = np.array(F), np.array(A)
         on = np.flatnonzero(F > 0.05 * F.max())
-        return dict(K=K, C=C, S=S, force_N=F.max(), bag_g=A.max() / 9.81, bag_force_from_accel_N=A.max() * BAG_MASS,
+        return dict(K=K, C=C, S=S, force_N=F.max(), bag_g=A.max() / 9.81, bag_force_from_accel_N=A.max() * bag_mass,
                     contact_ms=(on[-1] - on[0] + 1) * DT * 1000 if len(on) else 0.0, overlap_cm=pen * 100,
                     bag_exit_speed=-x.getSpeedValue(state), sim_s=time.time() - t0)
     except Exception as e:   # recorded, not fatal
@@ -194,6 +200,31 @@ def sweep():
     print("check: bag g measured 8.80 +- 0.60 g; Usman 2011 active tackles 1.66-2.0 kN; later Seminati bag studies 4-5 kN")
 
 
+def check_running():
+    """2nd, independent check (not fitted): the tackler RUNS into a 45 kg bag at rest, as in the later Seminati
+    tackle-simulator studies (dominant-shoulder frontal 5.3 +- 1.0 kN; ~4-5 kN overall). Their approach speed is not
+    in hand yet: sweep RUN_SPEEDS with the calibrated constants and read off which speed gives 4-5 kN, then compare
+    with the speed reported in the paper (fill RUN_REF_SPEED once read)."""
+    from tackle_3d import BODY_C, BODY_K, SPHERE_SCALE
+    print(f"constants: BODY_K={BODY_K:.0e} BODY_C={BODY_C} SPHERE_SCALE={SPHERE_SCALE}; bag {RUN_BAG_MASS:.0f} kg at rest")
+    with Pool(min(WORKERS, len(RUN_SPEEDS))) as pool:
+        rows = pool.starmap(_run_one, [((BODY_K, BODY_C, SPHERE_SCALE), v) for v in RUN_SPEEDS])
+    df = pd.DataFrame(rows)
+    df["in_4_5kN"] = df["force_N"].between(4000, 5300)
+    print(df[["run_speed", "force_N", "bag_g", "contact_ms", "overlap_cm", "in_4_5kN"]].round(2).to_string(index=False))
+    df.round(3).to_csv(os.path.join(T.OUT, "calibration_running.csv"), index=False)
+    if RUN_REF_SPEED is None:
+        print("RUN_REF_SPEED not set: look up the approach speed in the Seminati tackle-simulator paper, then the row at that "
+              "speed is the validation result (pass = force inside 5.3 +- 1.0 kN)")
+    else:
+        r = df.iloc[(df.run_speed - RUN_REF_SPEED).abs().argmin()]
+        print(f"at {RUN_REF_SPEED} m/s: {r.force_N:.0f} N vs 5300 +- 1000 N -> {'PASS' if abs(r.force_N - 5300) <= 1000 else 'FAIL'}")
+
+
+def _run_one(KCS, v):
+    return dict(one(KCS, bag_mass=RUN_BAG_MASS, bag_speed=0.0, run_speed=v), run_speed=v)
+
+
 def validate(csv):
     """Head g of a finished dataset vs instrumented-mouthguard medians (not used in the fit)."""
     d = pd.read_csv(csv)
@@ -209,6 +240,8 @@ def validate(csv):
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--one"]:
         print(one(tuple(float(v) for v in sys.argv[2:5])))
+    elif sys.argv[1:2] == ["--check-running"]:
+        check_running()
     elif sys.argv[1:2] == ["--validate"]:
         validate(sys.argv[2])
     else:

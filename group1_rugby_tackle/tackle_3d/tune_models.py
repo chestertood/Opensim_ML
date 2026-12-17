@@ -64,6 +64,7 @@ def main():
     files = sorted(glob.glob(os.path.join("outputs", "clean", "*_clean.csv")))
     src = sys.argv[1] if len(sys.argv) > 1 else files[-1]
     d = pd.read_csv(src)
+    TM.use_targets(d)
     feats = TM.feature_columns(d)
     X = d[feats]
     tr, te = train_test_split(np.arange(len(d)), test_size=TM.TEST_SIZE, random_state=TM.SEED)   # same split as train_models

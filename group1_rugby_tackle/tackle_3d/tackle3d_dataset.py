@@ -19,6 +19,7 @@ N = 2000              # จำนวนการชน (12 = ทดสอบ, 20
 SEED = 3            # เลขสุ่ม: เปลี่ยนทุกชุดใหม่
 WORKERS = 16          # จำนวน CPU core
 N_TACKLERS = (1, 3)    # จำนวนคนเข้าชน (ต่ำสุด, สูงสุด) เช่น (1, 3)
+HEAD_POS = ("front", "beside")   # ตำแหน่งหัวของคนเข้าชน สุ่มต่อคน: front = หัวอยู่หน้าคนถือบอล (ผิดท่า), beside = หัวอยู่ข้าง (ถูกท่า)
 TECHNIQUES = ("free", "upright", "shoulder", "dive", "dive_chest")   # ท่าเข้าชน สุ่มต่อคน (free = สุ่ม lean/arms)
 ANGLE = (0, 360)       # ทิศที่คนเข้าชนมา องศา: 0 หน้า, 90 ซ้ายของคนถือบอล, 180 หลัง, 270 ขวา
 DELAY = (0.0, 0.15)    # คนที่ 2-3 มาถึงช้ากว่าคนแรก (s)
@@ -43,7 +44,7 @@ def cases(n, seed):
     for i in range(n):
         c = person(rng, CARRIER)
         k = int(rng.integers(N_TACKLERS[0], N_TACKLERS[1] + 1))
-        ts = [dict(person(rng, TACKLER), technique=str(rng.choice(TECHNIQUES)), angle=rng.uniform(*ANGLE), delay=0.0 if j == 0 else rng.uniform(*DELAY)) for j in range(k)]
+        ts = [dict(person(rng, TACKLER), technique=str(rng.choice(TECHNIQUES)), head_pos=str(rng.choice(HEAD_POS)), angle=rng.uniform(*ANGLE), delay=0.0 if j == 0 else rng.uniform(*DELAY)) for j in range(k)]
         out.append(dict(case=i, carrier=c, tacklers=ts))
     return out
 
@@ -58,11 +59,11 @@ def simulate(c):
     rows = T.summary(people, res, WINDOW)
     if CARRIER_ONLY:
         # 1 row per tackle = the carrier; each tackler's parameters go into t1_*, t2_*, t3_* columns (always all slots, so the CSV columns stay aligned)
-        keys = ("technique", "angle", "contact_angle", "closing_speed", "height", "mass", "speed", "lean", "arms", "delay")
+        keys = ("technique", "head_pos", "angle", "contact_angle", "closing_speed", "height", "mass", "speed", "lean", "arms", "delay")
         tk = [r for r in rows if r["role"] == "tackler"]
         rows = [r for r in rows if r["role"] == "carrier"]
         for r in rows:
-            for k in ("contact_angle", "closing_speed", "angle", "delay"):   # meaningless for the carrier
+            for k in ("contact_angle", "closing_speed", "angle", "delay", "head_pos"):   # meaningless for the carrier
                 r.pop(k, None)
             for j in range(N_TACKLERS[1]):
                 for k in keys:

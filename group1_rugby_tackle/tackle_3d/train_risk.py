@@ -58,7 +58,7 @@ def classifiers():
 
 def labels(d):
     """risk ratio per region (same formula as add_risk_flags.py), binary flags, top region."""
-    r = pd.DataFrame({k: d[col] / (ref * cal) for k, (col, ref, _, cal) in ARF.REGIONS.items()}, index=d.index)
+    r = pd.DataFrame({k: d[col] / (ref * cal) for k, (col, ref, _, cal) in ARF.REGIONS.items() if col in d}, index=d.index)
     return r, (r >= 1).astype(int), r.idxmax(axis=1)
 
 

@@ -46,6 +46,7 @@ warnings.filterwarnings("ignore")
 
 # ========================= ปรับตรงนี้ =========================
 TARGETS = ["head_g", "hic15", "contact_total_N", "contact_thigh_knee_N", "contact_chest_N", "contact_shoulder_N", "contact_head_N"]
+OPTIONAL_TARGETS = ["bric", "neck_nij"]   # ใช้เมื่อ dataset มีคอลัมน์นี้ (สร้างตั้งแต่ 2026-12-17)
 LOG_TARGETS = {"head_g", "hic15"}   # เป้าหมายที่ใช้ log1p (เบ้ขวา ไม่มีศูนย์) ส่วนแรงรายส่วนมีศูนย์เยอะ ใช้ค่าดิบ
 TEST_SIZE = 0.2        # แบ่งชุดทดสอบ (1 แถวต่อ case จึงแบ่งตามแถวได้)
 CV = 5
@@ -114,10 +115,15 @@ def feature_columns(d):
     cols = []
     for c in d.select_dtypes("number"):
         raw_angle = c.startswith("t") and c[1:2] in "123" and (c.endswith("_angle") or c.endswith("contact_angle"))
-        if c in out or c.startswith(("contact_", "risk")) or c.endswith("_xBW") or raw_angle:
+        if c in out or c.startswith(("contact_", "risk", "head_", "neck_")) or c in ("bric",) or c.endswith("_xBW") or raw_angle:
             continue
         cols.append(c)
     return cols
+
+
+def use_targets(d):
+    """Add the optional targets (bric, neck_nij) when this dataset has them. Module-level list: every step uses it."""
+    TARGETS[:] = [t for t in dict.fromkeys(TARGETS + OPTIONAL_TARGETS) if t in d]
 
 
 def make_pipe(name, est, t):
@@ -135,6 +141,7 @@ def learning_curve(src):
     """R2 on the SAME fixed test set vs number of training cases (random subsets of the train part, LC_REPEATS draws).
     Decision rule printed per target: R2 gain of the last doubling. > LC_WORTH -> more cases still pay off."""
     d = pd.read_csv(src)
+    use_targets(d)
     feats = feature_columns(d)
     X = d[feats]
     tr, te = train_test_split(np.arange(len(d)), test_size=TEST_SIZE, random_state=SEED)
@@ -191,6 +198,7 @@ def main():
     files = sorted(glob.glob(os.path.join("outputs", "clean", "*_clean.csv")))
     src = sys.argv[1] if len(sys.argv) > 1 else files[-1]
     d = pd.read_csv(src)
+    use_targets(d)
     feats = feature_columns(d)
     X = d[feats]
     tr, te = train_test_split(np.arange(len(d)), test_size=TEST_SIZE, random_state=SEED)
@@ -255,7 +263,7 @@ def _check_hurdle():
         print("xgboost / lightgbm self-check ok")
 
 
-if __name__ == "__main__":
+def _cli():
     if sys.argv[1:2] == ["--check"]:
         _check_hurdle()
     elif sys.argv[1:2] == ["--learning-curve"]:
@@ -263,3 +271,10 @@ if __name__ == "__main__":
         learning_curve(sys.argv[2] if len(sys.argv) > 2 else files[-1])
     else:
         main()
+
+
+if __name__ == "__main__":
+    # run through the imported module, so pickled classes (Hurdle) are saved as train_models.Hurdle, not __main__.Hurdle,
+    # and the .joblib files load in app.py / tune_models.py
+    import train_models
+    train_models._cli()

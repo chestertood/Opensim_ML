@@ -72,6 +72,8 @@ def main():
         for t in TECH:
             d[f"t{j}_is_{t}"] = (d[f"t{j}_technique"] == t).astype(float).where(d[f"t{j}_technique"].notna())
         d[f"t{j}_momentum"] = d[f"t{j}_mass"] * d[f"t{j}_closing_speed"]
+        if f"t{j}_head_pos" in d:   # datasets from 2026-12-17 on
+            d[f"t{j}_head_beside"] = (d[f"t{j}_head_pos"] == "beside").astype(float).where(d[f"t{j}_head_pos"].notna())
     d["carrier_momentum"] = d["mass"] * d["speed"]
     d["total_closing_momentum"] = d[[f"t{j}_momentum" for j in range(1, N_T + 1)]].sum(axis=1)
     log.append("[feature] added: has_t2/3, t*_sin/cos, t*_is_<technique>, t*_momentum, carrier_momentum, total_closing_momentum")
