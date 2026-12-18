@@ -87,7 +87,7 @@ then rank which body region is most at risk. All simulator forces are NOT calibr
 4. **Region-at-risk classifier**: target = `risk_top_region` (or argmax of the risk ratios). Only 6% positive: use class weights, report precision/recall, run more cases (4000+) if needed.
 5. **Make the loads comparable to injury criteria**: add chest deflection and neck moment to `tackle_3d.py` output (needs model change = new dataset, never mix with old runs), and force calibration (`BODY_K`, `BODY_C`, sphere size) against measured tackle forces.
 6. **Read the source papers in full** (Marth 2002 shoulder, femur 7.59 kN / FMVSS 208, Nij, chest deflection) before quoting any threshold in a report; check overlap with Cazzola / Silvestros OpenSim tackle work.
-7. Student pack: one-page column glossary (targets vs features), update `AI_CONTEXT.md`, optional prediction script (type tackle parameters -> predicted loads).
+7. User pack: one-page column glossary (targets vs features), update `AI_CONTEXT.md`, optional prediction script (type tackle parameters -> predicted loads).
 
 ## Rules to keep
 - Repo stays PRIVATE; commit / push only when asked; long runs (> a few min) need the user's go-ahead.

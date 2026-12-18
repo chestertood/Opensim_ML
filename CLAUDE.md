@@ -1,7 +1,7 @@
 # Opensim_ML: context for Claude
 
-Teacher repo: OpenSim simulation -> ML datasets for two student groups. The user (the teacher) writes in Thai; reply in Thai, short.
-Student-facing notes (Thai, for pasting into any chatbot): `group1_rugby_tackle/AI_CONTEXT.md`, `group2_landing_muscle/AI_CONTEXT.md`.
+OpenSim simulation -> ML datasets for two project groups. The user writes in Thai; reply in Thai, short. Never address the user as ครู/teacher, and keep teacher/student wording out of replies and .md files.
+Group notes (Thai, for pasting into any chatbot): `group1_rugby_tackle/AI_CONTEXT.md`, `group2_landing_muscle/AI_CONTEXT.md`.
 
 ## Rules from the user
 - Repo stays **PRIVATE**. Commit / push only when asked.

@@ -27,7 +27,7 @@
 
 ## ⚠️ ข้อควรระวัง
 - ใช้ได้: `head_g`, `hic15`, `trunk_g`
-- **ยังห้ามเขียนผล:** `ankle_xBW`, `knee_xBW`, `hip_xBW` เพราะมีแรงกระชากจาก sim ปน (รอครูแก้)
+- **ยังห้ามเขียนผล:** `ankle_xBW`, `knee_xBW`, `hip_xBW` เพราะมีแรงกระชากจาก sim ปน (รอแก้ใน sim)
 - ห้ามแก้ `BODY_K`, `BODY_C`, `JOINT_KC` ใน `tackle_2person.py`
 
 ## ใช้ AI ช่วย
