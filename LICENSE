@@ -20,8 +20,3 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
----
-Third-party data keeps its own license:
-- group2_landing_muscle/data_acl_landing/: ACL jump-landing dataset, Calisti, Mohr,
-  Federolf (2025), Scientific Data, doi:10.6084/m9.figshare.28890545, CC BY 4.0.
-- group1_rugby_tackle/body_composition/nhanes_adults.csv: CDC NHANES, public domain.

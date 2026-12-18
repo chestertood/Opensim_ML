@@ -45,3 +45,9 @@ dataset ที่มีให้ใช้เลย: `group1_rugby_tackle/tackle_
 ## ที่มาของข้อมูล
 - `group2_landing_muscle/data_acl_landing/`: ACL jump-landing dataset, Sci Data 2025, Figshare [10.6084/m9.figshare.28890545](https://doi.org/10.6084/m9.figshare.28890545.v1), CC BY 4.0 (ใน repo มีแค่ sub01, `fetch_dj.py` ใช้ดึงคนอื่นเพิ่ม)
 - `group1_rugby_tackle/body_composition/nhanes_adults.csv`: CDC NHANES (public domain)
+
+## License
+Code: MIT (see `LICENSE`). Third-party data keeps its own license:
+- group2_landing_muscle/data_acl_landing/: ACL jump-landing dataset, Calisti, Mohr,
+  Federolf (2025), Scientific Data, doi:10.6084/m9.figshare.28890545, CC BY 4.0.
+- group1_rugby_tackle/body_composition/nhanes_adults.csv: CDC NHANES, public domain.
