@@ -4,7 +4,7 @@ OpenSim simulation -> ML datasets for two project groups. The user writes in Tha
 Group notes (Thai, for pasting into any chatbot): `group1_rugby_tackle/AI_CONTEXT.md`, `group2_landing_muscle/AI_CONTEXT.md`.
 
 ## Rules from the user
-- Repo stays **PRIVATE**. Commit / push only when asked.
+- Repo is **PUBLIC** (MIT, since 2026-12-18): never commit secrets or personal data. Commit / push only when asked.
 - Long batch runs (more than a few minutes) need the user's go-ahead first. Short tests (N=6) are fine.
 - Don't close or relaunch the user's OpenSim GUI without asking.
 - Uploading data to AddBiomechanics is the user's decision.
