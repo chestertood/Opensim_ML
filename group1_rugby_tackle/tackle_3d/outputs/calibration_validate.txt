@@ -1,0 +1,3 @@
+outputs/tackle3d_dataset_4.csv: 10000 tackles
+carrier  head g median 19.0 (IQR 8.6-34.0)   mouthguard median 22.9 g
+mouthguards record only events above ~10 g; compare medians of sim rows with head_g >= 10: 26.3 vs 21.5

@@ -24,7 +24,7 @@ also needs the OpenSim 4.6 GUI installed (it loads `Documents/OpenSim/*/Models/R
 | `tackle3d_dataset.py` | **Dataset generator.** Settings box at the top (N, SEED, WORKERS, N_TACKLERS, TECHNIQUES, ANGLE, DELAY, HEIGHT, BMI, speeds, WINDOW). Multiprocessing. Writes `outputs/tackle3d_dataset_<k>.csv` (next free k, never overwrites). |
 | `run_techniques.py` | upright / shoulder / dive head-on comparison -> GIFs + `techniques_compare.png/.csv`. |
 | `muscle_tackle.py` | "Way 3": two Rajagopal2016 muscle models merged via XML, colliding. ~157 s per 1 s sim. GIF/.osim/.sto only, **no CSV yet**. Still places players at the pitch centre z=-20 and along the angle line (not updated like tackle_3d.py). |
-| `calibrate.py` | Contact calibration (written 2026-12-16, **not run yet**). Benchmark = Seminati et al. 2015 ISBS: 50 kg bag at 4.06 m/s into a standing tackler, 1.96 +- 0.26 kN (bag 8.8 g). Sweeps BODY_K x BODY_C x SPHERE_SCALE (60 runs) -> `outputs/calibration.csv` + best values. `--validate <dataset.csv>` compares head g with mouthguard medians (values to verify in Field et al. 2023). |
+| `calibrate.py` | Contact calibration (run 2026-12-16 and 2026-12-28). Benchmark = Seminati et al. 2015 ISBS: 50 kg bag at 4.06 m/s into a standing tackler, 1.96 +- 0.26 kN (bag 8.8 g). Sweeps BODY_K x BODY_C x SPHERE_SCALE (60 runs) -> `outputs/calibration.csv` + best values. `--validate <dataset.csv>` compares head g with mouthguard medians (values to verify in Field et al. 2023). |
 | `rugby_field.py` | World Rugby pitch geometry for the OpenSim GUI (`CENTER_Z = -20`, visual only). |
 | `tackle_techniques.py` | Schematic PDF of 12 tackle techniques (only 1-3 + dive_chest are simulated). |
 
@@ -58,6 +58,9 @@ Peaks are taken in the first `WINDOW` = 0.3 s (the hit, not the fall). For ML sp
 - 2026-12-17: explain.py (SHAP + direction sweep), BrIC / Nij outputs, tackler head_pos front/beside, calibrate --check-running,
   app.py (Streamlit) + test_app.py. Needs a NEW dataset to use head_pos / BrIC / Nij. Details in NEXT_STEPS.md.
 - 2026-12-17: NEW dataset `tackle3d_dataset_4.csv` (10000 cases, SEED 4, head_pos + BrIC/Nij, 321 min, 0 failed; 59 no-contact rows dropped -> 9941 in `outputs/clean/tackle3d_dataset_4_clean.csv`). Learning-curve verdict said 10k pays off. Pipeline run on it (clean, risk flags, train_models, train_risk, explain, tune_models); results CSV/PNG force-added under `group1_rugby_tackle/tackle_3d/outputs/` (models/*.joblib not pushed, 943 MB: rerun train_models.py). Best test R2: head_g 0.71, total force 0.73, BrIC 0.66, hic15 0.63, thigh_knee 0.67, chest 0.62, Nij 0.57, shoulder 0.49. Neck risk flag only 1% of cases -> hard to classify. explain.py took 42 min, tune_models.py 154 min (10k set); tuned best test R2: head_g 0.71 (LightGBM), total force 0.73, BrIC 0.67, Nij 0.59. Results in `outputs/explain/` and `outputs/ml2/tuned.csv`.
+- 2026-12-28: calibration rerun, files now in git (`outputs/calibration.csv`, `calibration_running.csv`, `calibration_validate.txt`).
+  Current constants score 0.27 (bag 8.64 g vs 8.80 +- 0.60); SPHERE_SCALE 1.25 scores 0.21 = no real difference, constants unchanged. K=3e6 is the top edge of the grid.
+  Running check: 4 m/s -> 4.5 kN (only speed inside 4-5 kN). dataset_4 carrier head g: median 19.0 all rows, 26.3 for rows >= 10 g vs mouthguard 22.9 (reference values still unverified).
 - Next (not started, ask the user): (head-position setting DONE 2026-12-17)
   (head on the collision line vs beside); chop / smother / behind / spear presets; ground-reaction columns; CSV for muscle_tackle.py;
   check overlap with Cazzola/Silvestros OpenSim tackle work before fixing the research topic.
