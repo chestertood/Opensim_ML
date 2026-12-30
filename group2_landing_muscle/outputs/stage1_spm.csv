@@ -1,0 +1,2 @@
+task,muscle,curve,effect,from_ms,to_ms,p,n_sub,window_end_ms
+DJ,soleus,mtu_strain,acl,70,93,0.0044096258565990976,32,111

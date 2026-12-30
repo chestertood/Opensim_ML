@@ -73,4 +73,7 @@ Peaks are taken in the first `WINDOW` = 0.3 s (the hit, not the fall). For ML sp
 - Dataset: 486 samples (one leg of one landing), `usable` = 315 (65%; right 185, left 130) from all 41 subjects. Main reason for rejection: leg reserves, mostly the LEFT hip (cause unknown).
 - QC is per LEG since 2026-12-30 (user decision; was per trial = 246 samples). Pelvis residuals and RRA kinematics are still shared by both legs. In `stage1_qc.csv`, `usable` = both legs pass; in `stage1_muscles.csv` / `dl_meta.csv` it is the leg of that row.
 - Many samples have `phase_ms` near the 250 ms cap (peak knee flexion may not be reached).
-- Next: `pip install torch xgboost scikit-learn statsmodels spm1d`, then `python train_baselines.py angles`, `python train_dl.py cnn angles`, `python train_dl.py gru angles`.
+- 2026-12-30 `stage1_stats.py` run (+ `STRICT=1`); needs the raw `so_*` folders = only on the machine that ran the batch. LMM: nothing significant after Holm
+  (166 legs, 39 subjects). SPM1d: one cluster, soleus MTU strain lower in ACL at 70-93 ms (p = 0.004, n = 32), NOT confirmed in the strict set (n = 16): treat as a trend.
+  SPM window ends at 111 ms (shortest curve), so it misses the vastus lateralis peak (median 172 ms).
+- Next (ML/DL training planned on the other computer): `pip install torch xgboost scikit-learn statsmodels spm1d`, then `python train_baselines.py angles`, `python train_dl.py cnn angles`, `python train_dl.py gru angles`.
