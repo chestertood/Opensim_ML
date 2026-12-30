@@ -8,6 +8,8 @@ Per subject : fetch_dj.py get (if no c3d yet) -> scale (plate mass) -> IK for ea
 Per trial   : muscle_forces.py GRF_ONLY -> rra.py -> muscle_forces.py (RRA kinematics) -> so_qc.py -> muscle_strain.py
 Logs        : outputs/logs/<trial>.log; a failing trial is logged and skipped, the batch goes on.
 Out         : outputs/stage1_muscles.csv (one row per trial x muscle + subject info + QC flags), stage1_qc.csv
+QC is per LEG: usable_r / usable_l = shared checks (pelvis residuals, RRA kinematics) + the reserves of that leg only.
+              stage1_qc.csv usable = both legs pass; stage1_muscles.csv / dl_meta.csv usable = the leg of that row.
 """
 import glob
 import os
@@ -22,6 +24,7 @@ OUT = os.path.join(HERE, "outputs")
 RAW = os.path.join(HERE, "data_acl_landing", "Kinematic_data", "Raw_c3d_files")
 SUBJ = pd.read_csv(os.path.join(HERE, "data_acl_landing", "meta", "subjects.csv"))
 TASKS = ("DJ",)  # DL paper: drop jump only. SLH (single-leg hop, stick landing) also works: add "SLH" later
+LEG_FLAGS = ["usable_r", "usable_l", "usable_strict_r", "usable_strict_l"]
 WORKERS = int(os.environ.get("WORKERS", 7))  # 8 cores; each OpenSim run is single-threaded
 
 
@@ -99,6 +102,10 @@ def collect():
                  max_saturation=so[so.kind == "saturation"].peak.max(),
                  rra_kin_change_deg=rra.max_kin_change_deg, rra_kin_coord=rra.max_kin_change_coord,
                  rra_kin_ok=bool(rra.kin_ok))
+        for s, other in ("rl", "lr"):  # a weak leg must not reject the other one
+            c = checks[~checks["item"].str.endswith("_" + other)]
+            q[f"usable_{s}"] = bool(c.ok_guide.dropna().astype(bool).all()) and q["rra_kin_ok"]
+            q[f"usable_strict_{s}"] = bool(c.ok.dropna().astype(bool).all()) and q["rra_kin_ok"]
         qc.append(q)
         mus.append(pd.read_csv(os.path.join(d, "muscle_summary.csv")))
     if not qc:
@@ -111,13 +118,17 @@ def collect():
     qc["usable"] = qc.so_pass_guide & qc.rra_kin_ok  # residual moments by OpenSim guide (so_qc.py)
     qc["usable_strict"] = qc.so_pass & qc.rra_kin_ok  # all Hicks 2015: sensitivity analysis
     qc.to_csv(os.path.join(OUT, "stage1_qc.csv"), index=False)
-    m = pd.concat(mus).merge(qc[["trial", "sub", "task", "fatigued", "landing_leg", "usable", "usable_strict"]], on="trial").merge(SUBJ, on="sub")
+    m = pd.concat(mus).merge(qc[["trial", "sub", "task", "fatigued", "landing_leg"] + LEG_FLAGS], on="trial").merge(SUBJ, on="sub")
     m["side"] = m.muscle.str[-1]
+    for k in ("usable", "usable_strict"):  # flag of the leg this muscle belongs to
+        m[k] = m[f"{k}_r"].where(m.side == "r", m[f"{k}_l"])
+    m = m.drop(columns=LEG_FLAGS)
     # limb role: ACL group -> injured / uninjured leg; controls -> the leg they fatigued (matched) / other
     ref_leg = m.acl_leg.where(m.group == "ACL", m.fatigued_leg)
     m["limb"] = (m.side == ref_leg).map({True: "index", False: "contralateral"})
     m.to_csv(os.path.join(OUT, "stage1_muscles.csv"), index=False)
-    print(f"{len(qc)} trials from {qc['sub'].nunique()} subjects; usable {int(qc.usable.sum())} (strict {int(qc.usable_strict.sum())}) "
+    print(f"{len(qc)} trials from {qc['sub'].nunique()} subjects; usable legs r {int(qc.usable_r.sum())} + l {int(qc.usable_l.sum())}, "
+          f"both legs {int(qc.usable.sum())} (strict {int(qc.usable_strict.sum())}) "
           f"(SO pass {int(qc.so_pass.sum())}, RRA kinematics ok {int(qc.rra_kin_ok.sum())})")
 
 

@@ -1,6 +1,6 @@
 """DL dataset: one sample = one leg in one landing. Input = joint angles (+ GRF, body), target = muscle force curves.
 
-    python batch.py collect          # first: outputs/stage1_qc.csv (QC flags per trial)
+    python batch.py collect          # first: outputs/stage1_qc.csv (QC flags per leg)
     python build_dl_dataset.py       # -> outputs/dl_dataset.npz + outputs/dl_meta.csv
 
 Time axis: IC - 50 ms .. peak knee flexion of THAT leg (absorption phase), resampled to N_T points
@@ -91,8 +91,8 @@ for wfile in sorted(glob.glob(os.path.join(OUT, "so_*", "window.csv"))):
         index_leg = s_info.acl_leg if s_info.group == "ACL" else s_info.fatigued_leg
         meta.append(dict(sub=sub, trial=trial, task=q_info.task, group=s_info.group, fatigued=bool(q_info.fatigued),
                          side=s, limb="index" if s == index_leg else "contralateral",
-                         phase_ms=(win[f"end_{s}"] - win.ic) * 1000, usable=bool(q_info.usable),
-                         usable_strict=bool(q_info.usable_strict)))
+                         phase_ms=(win[f"end_{s}"] - win.ic) * 1000, usable=bool(q_info[f"usable_{s}"]),
+                         usable_strict=bool(q_info[f"usable_strict_{s}"])))
 
 if not meta:
     raise SystemExit("no finished trials: run batch.py, then python batch.py collect")

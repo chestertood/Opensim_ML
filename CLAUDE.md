@@ -70,7 +70,7 @@ Peaks are taken in the first `WINDOW` = 0.3 s (the hit, not the fall). For ML sp
 - `batch.py` run for everyone: 243 trials, 41 subjects. sub03 (no static file) and sub44 (no DJ files) are missing; sub32 has 3 pre-fatigue trials only.
 - `muscle_forces.py` fix: plate -> foot mapping uses the peak of the first landing only (9 trials used to fail).
 - In git: `outputs/stage1_muscles.csv`, `stage1_qc.csv`, `dl_dataset.npz`, `dl_meta.csv` -> training needs no OpenSim rerun.
-- Dataset: 486 samples (one leg of one landing), `usable` = 246 (51%) from 34 subjects. Main reason for rejection: leg reserves, mostly the LEFT hip (cause unknown).
-- QC is per trial (one bad leg rejects both). Per-leg QC would give about 315 samples: proposed, the user has not decided.
+- Dataset: 486 samples (one leg of one landing), `usable` = 315 (65%; right 185, left 130) from all 41 subjects. Main reason for rejection: leg reserves, mostly the LEFT hip (cause unknown).
+- QC is per LEG since 2026-12-30 (user decision; was per trial = 246 samples). Pelvis residuals and RRA kinematics are still shared by both legs. In `stage1_qc.csv`, `usable` = both legs pass; in `stage1_muscles.csv` / `dl_meta.csv` it is the leg of that row.
 - Many samples have `phase_ms` near the 250 ms cap (peak knee flexion may not be reached).
 - Next: `pip install torch xgboost scikit-learn statsmodels spm1d`, then `python train_baselines.py angles`, `python train_dl.py cnn angles`, `python train_dl.py gru angles`.

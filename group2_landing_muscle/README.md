@@ -131,7 +131,9 @@ log ต่อ trial: `outputs/logs/<trial>.log` · trial ที่ error จะ�
 
 ## Dataset สำหรับ ML/DL
 
-1 sample = ขา 1 ข้างใน 1 การลงพื้น · DJ: 43 คน × 6 ครั้ง × 2 ขา = **516 samples** (หลัง QC ~450-490)
+1 sample = ขา 1 ข้างใน 1 การลงพื้น · DJ: 43 คน × 6 ครั้ง × 2 ขา = 516 samples ตามแผน · **ได้จริง 486 จาก 41 คน ผ่าน QC 315** (ขวา 185 / ซ้าย 130)
+
+QC ตรวจแยกทีละขา: `usable` = residual ของ pelvis และ RRA ผ่าน (ใช้ร่วมกันทั้ง trial) + reserve ของขานั้นผ่าน ขาที่ไม่ผ่านไม่ทำให้อีกขาถูกตัด
 
 | ส่วน | ขนาด | เนื้อหา |
 |---|---|---|
@@ -140,7 +142,7 @@ log ต่อ trial: `outputs/logs/<trial>.log` · trial ที่ error จะ�
 | `X_static` | N × 4 | มวล, ส่วนสูง, ความยาวขา, เพศ |
 | `Y_force` | N × 64 × 8 | แรงกล้ามเนื้อ (× น้ำหนักตัว): bflh, semiten, semimem, vaslat, vasmed, recfem, gasmed, soleus |
 | `Y_mtu` | N × 64 × 8 | MTU strain ของ 8 มัดเดียวกัน |
-| `dl_meta.csv` | N แถว | sub, trial, group, fatigued, side, limb, phase_ms, usable |
+| `dl_meta.csv` | N แถว | sub, trial, group, fatigued, side, limb, phase_ms, usable (ของขานั้น) |
 
 ขาซ้ายถูก mirror ให้เหมือนขาขวา · **ต้องแบ่ง train/test ตามคน (`sub`) เสมอ** ห้ามแบ่งตาม trial
 
@@ -213,7 +215,7 @@ RRA residual (`outputs/rra_s01_DJ_f_t2/rra_qc.csv`): ผ่านเกณฑ์
 ---
 
 ## ⚠️ ข้อควรระวัง
-- ใช้เฉพาะ `usable = True` · รายงานจำนวน trial ที่ตัดทิ้งเสมอ
+- ใช้เฉพาะ `usable = True` · รายงานจำนวนขา/trial ที่ตัดทิ้งเสมอ (ล่าสุดตัด 171 จาก 486 ขา)
 - เปลี่ยน `FMAX_SCALE` / `STRENGTH` แล้ว ห้ามรวมผลกับรอบก่อน
 - แรงกล้ามเนื้อมาจากการจำลอง (ไม่มี EMG ใน dataset) → โมเดล DL ทำนาย "OpenSim" ไม่ใช่ร่างกายจริง
 - ทิศของแล็บ: ผู้ทดลองหันตามแกน z ของแล็บ → IK `pelvis_rotation` ≈ −90° และ `pelvis_list` คือการโน้มหน้า-หลัง,
