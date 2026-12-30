@@ -176,14 +176,15 @@ t0, t1 = on - PAD, min(off_t, a_end) + PAD
 model = osim.Model(model_file)
 state = model.initSystem()
 qh, q = load(ik_file)
-k_peak = np.argmin(abs(q[:, 0] - t_g[np.argmax(fz)]))
+# peak of the FIRST landing only: the second landing is often higher but outside the cropped IK / RRA window
+pk = np.argmax(np.where((t_g >= on) & (t_g <= a_end), fz, -1))
+k_peak = np.argmin(abs(q[:, 0] - t_g[pk]))
 for c in model.getCoordinateSet():
     if c.getName() in qh and not c.getLocked(state) and not c.isDependent(state):
         v = q[k_peak, qh.index(c.getName())]
         c.setValue(state, np.radians(v) if c.getMotionType() == 1 else v, False)
 model.assemble(state)
 heel = {s: model.getBodySet().get("calcn_" + s).getPositionInGround(state).to_numpy() for s in "rl"}
-pk = np.argmax(fz)
 side = {}
 for p in ("1", "2"):
     if plates[p][0][:, 1].max() > 0:  # unloaded plate (SLH) has no COP: it gets the other foot below
